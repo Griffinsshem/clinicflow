@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 
+import { DemoBanner } from "@/components/layout/DemoBanner";
 import { Nav } from "@/components/layout/Nav";
 import { SessionProvider } from "@/providers/SessionProvider";
 import { ToastProvider } from "@/providers/ToastProvider";
@@ -36,6 +37,8 @@ export default async function AppLayout({
             <UserMenu session={session} />
           </div>
         </header>
+
+        {session.user.is_demo && <DemoBanner />}
 
         <main className="flex-1 px-4 py-6 pb-20 md:px-6 md:pb-8">
           <div className="mx-auto w-full max-w-5xl">{children}</div>
