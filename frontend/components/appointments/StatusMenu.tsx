@@ -1,45 +1,54 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { MoreHorizontal } from "lucide-react";
+import { useState } from "react";
 
+import { ActionMenu, type ActionMenuItem } from "@/components/ui/ActionMenu";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { ApiError, api } from "@/lib/client";
-import { humanise } from "@/lib/format";
+import { formatDate, formatTime } from "@/lib/format";
+import { STATUS_ACTIONS, STATUS_DONE } from "@/lib/labels";
 import { statusAllowedNow } from "@/lib/scheduling";
-import { cx } from "@/lib/utils";
 import { useToast } from "@/providers/ToastProvider";
 import type { Appointment, AppointmentStatus } from "@/types/api";
 
-
+/**
+ * Where each status can go next. "primary" is the one-click button for
+ * the expected next step; everything else lives in the "..." menu.
+ */
 const TRANSITIONS: Record<
   AppointmentStatus,
   { primary: AppointmentStatus | null; others: AppointmentStatus[] }
 > = {
   scheduled: {
     primary: "confirmed",
-    others: ["completed", "cancelled", "no_show"],
+    others: ["completed", "no_show", "cancelled"],
   },
   confirmed: {
     primary: "completed",
-    others: ["cancelled", "no_show"],
+    others: ["no_show", "cancelled"],
   },
   completed: { primary: null, others: [] },
   cancelled: { primary: null, others: [] },
   no_show: { primary: "scheduled", others: [] },
 };
 
+/** Asks first: a stray click shouldn't cancel someone's visit. */
+const NEEDS_CONFIRMATION: ReadonlySet<AppointmentStatus> = new Set(["cancelled"]);
+
 export function StatusMenu({
   appointment,
   onChanged,
+  onEdit,
 }: {
   appointment: Appointment;
   onChanged: () => void;
+  /** Adds an "Edit details" item to the menu. */
+  onEdit?: () => void;
 }) {
   const toast = useToast();
   const [working, setWorking] = useState<AppointmentStatus | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const [confirming, setConfirming] = useState(false);
 
   // Completed and no-show mean the visit has happened, so they are not
   // offered for a future visit; the API would refuse them anyway.
@@ -48,40 +57,20 @@ export function StatusMenu({
     (status): status is AppointmentStatus =>
       status !== null && statusAllowedNow(appointment, status),
   );
+
+  // The expected next step, if it's allowed now. When it isn't (a
+  // confirmed visit that hasn't happened yet can't be completed), there
+  // is no one-click button: Cancel is never promoted into its place.
   const primary =
     transitions.primary && available.includes(transitions.primary)
       ? transitions.primary
-      : (available[0] ?? null);
-  const others = available.filter((status) => status !== primary);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-
-    function onPointerDown(event: MouseEvent) {
-      if (!containerRef.current?.contains(event.target as Node)) {
-        setMenuOpen(false);
-      }
-    }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setMenuOpen(false);
-    }
-
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [menuOpen]);
-
-  if (!primary) return null;
+      : null;
 
   async function setStatus(status: AppointmentStatus) {
     setWorking(status);
-    setMenuOpen(false);
     try {
       await api.patch(`/appointments/${appointment.id}`, { status });
-      toast(`Marked ${humanise(status).toLowerCase()}.`);
+      toast(STATUS_DONE[status]);
       onChanged();
     } catch (error) {
       toast(
@@ -95,55 +84,60 @@ export function StatusMenu({
     }
   }
 
+  function choose(status: AppointmentStatus) {
+    if (NEEDS_CONFIRMATION.has(status)) setConfirming(true);
+    else void setStatus(status);
+  }
+
+  const items: ActionMenuItem[] = [
+    ...(onEdit ? [{ label: "Edit details", onSelect: onEdit }] : []),
+    ...available
+      .filter((status) => status !== primary)
+      .map((status) => ({
+        label: NEEDS_CONFIRMATION.has(status)
+          ? `${STATUS_ACTIONS[status]}…`
+          : STATUS_ACTIONS[status],
+        onSelect: () => choose(status),
+        destructive: status === "cancelled",
+      })),
+  ];
+
+  if (!primary && items.length === 0) return null;
+
+  const patientName = appointment.patient?.full_name ?? "this patient";
+  const when = `${formatDate(appointment.scheduled_at)} at ${formatTime(appointment.scheduled_at)}`;
+
   return (
-    <div ref={containerRef} className="relative flex items-center gap-1">
-      <Button
-        size="sm"
-        loading={working === primary}
-        disabled={working !== null}
-        onClick={() => setStatus(primary)}
-      >
-        {humanise(primary)}
-      </Button>
-
-      {others.length > 0 && (
-        <>
-          <button
-            type="button"
-            onClick={() => setMenuOpen((open) => !open)}
-            disabled={working !== null}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            aria-label="More status options"
-            className={cx(
-              "flex h-8 w-8 items-center justify-center rounded-md border border-line",
-              "text-ink-muted transition-colors hover:bg-ground hover:text-ink",
-              "disabled:opacity-50 disabled:pointer-events-none",
-            )}
-          >
-            <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-          </button>
-
-          {menuOpen && (
-            <div
-              role="menu"
-              className="absolute right-0 top-full z-20 mt-1 min-w-40 rounded-md border border-hairline bg-surface py-1 shadow-[--shadow-overlay]"
-            >
-              {others.map((status) => (
-                <button
-                  key={status}
-                  role="menuitem"
-                  type="button"
-                  onClick={() => setStatus(status)}
-                  className="block w-full px-3 py-1.5 text-left text-sm text-ink transition-colors hover:bg-ground"
-                >
-                  Mark {humanise(status).toLowerCase()}
-                </button>
-              ))}
-            </div>
-          )}
-        </>
+    <div className="flex items-center gap-1">
+      {primary && (
+        <Button
+          size="sm"
+          loading={working === primary}
+          disabled={working !== null}
+          onClick={() => choose(primary)}
+        >
+          {STATUS_ACTIONS[primary]}
+        </Button>
       )}
+
+      <ActionMenu
+        items={items}
+        label={`More actions for ${patientName}'s appointment`}
+        disabled={working !== null}
+      />
+
+      <ConfirmDialog
+        open={confirming}
+        title={`Cancel ${patientName}'s appointment?`}
+        description={`The visit on ${when} will be marked cancelled. This can't be undone; to see them again, book a new appointment.`}
+        confirmLabel="Cancel appointment"
+        cancelLabel="Keep appointment"
+        onConfirm={async () => {
+          setConfirming(false);
+          await setStatus("cancelled");
+        }}
+        onCancel={() => setConfirming(false)}
+      />
     </div>
   );
 }

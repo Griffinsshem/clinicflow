@@ -15,7 +15,14 @@ export function SearchInput({
   placeholder?: string;
 }) {
   const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
+  // When the value changes from outside (filters cleared, URL changed),
+  // adopt it during render rather than in an effect, which would paint
+  // the stale text first.
+  const [lastValue, setLastValue] = useState(value);
+  if (value !== lastValue) {
+    setLastValue(value);
+    setDraft(value);
+  }
 
   useEffect(() => {
     if (draft === value) return;

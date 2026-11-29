@@ -20,9 +20,9 @@ It is deliberately **not** a hospital management system. There is no billing, no
 
 | | |
 |---|---|
-| **Patients** | Records with search, pagination, and a full visit history per person |
+| **Patients** | Records with search, pagination, age and last/next visit at a glance, and a full visit history per person |
 | **Appointments** | Scheduling with validated status transitions and date, status and type filters |
-| **Follow-ups** | Commitments to see someone again, grouped by urgency, completed atomically with the next booking |
+| **Follow-ups** | Commitments to see someone again, grouped by urgency, with one-tap call links; added from the list or a patient's visit, edited, removed, or completed atomically with the next booking |
 | **Dashboard** | Today's schedule, outstanding follow-ups, and the week's shape |
 
 Every record belongs to a clinic, and no clinic can see another's data — enforced in the database schema, not only in application code. See [clinic isolation](#clinic-isolation-the-central-design-decision) below.
@@ -181,11 +181,21 @@ The dashboard issues nine SQL statements regardless of clinic size. Every metric
 
 **Status transitions are validated.** An appointment cannot go from `cancelled` to `completed`. The rules live in `appointment_service.py`; the UI shows only reachable options so staff never click something that fails.
 
+**Cancelling is never one click.** Each appointment row has one primary action (Confirm, Mark completed, Rebook) and a "…" menu for the rest. Cancel lives only in the menu and asks first, because it notifies nobody and is easy to hit by mistake on a phone. The primary action is never cancel, even when it's the only transition left.
+
+**Appointments are cancelled, not deleted, from the UI.** A cancelled visit is part of the patient's record ("cancelled twice this year" matters). The API keeps `DELETE /appointments/:id` for mistakes made in testing, but no screen offers it.
+
+**Follow-ups can be removed only while open.** An open follow-up entered by mistake can go; a completed one is history and the API refuses (422).
+
+**Labels come from one place.** Enum values (`check_up`, `no_show`) never reach the screen; `frontend/lib/labels.ts` maps them to the words staff use, and every badge, filter, form and toast reads from it.
+
 **Completing a follow-up and booking the next visit is one transaction.** Two separate calls would leave a window where the follow-up is done and no appointment exists — silently dropping the patient, which is the paper-records failure being replaced.
 
 **Enums are VARCHAR + CHECK, not native PostgreSQL enums.** Native enums need `ALTER TYPE` to change and Alembic autogenerates them poorly. Same integrity, ordinary DDL.
 
 **The demo creates a fresh clinic per visitor.** A shared demo account means shared mutable state: one visitor deletes a patient, the next sees it missing. Per-visitor clinics need no reset job and exercise the same isolation guarantees as a real signup.
+
+**Demo accounts say so.** Demo users have an address at `clinicflow.example` (a reserved domain), exposed as `user.is_demo`. While signed in to one, every page shows a banner (don't enter real patient details; the clinic can't be reopened), and "Sign out" becomes "Leave demo" with a confirmation. Registration refuses that domain so a real account can never look like a demo.
 
 ---
 
@@ -292,7 +302,7 @@ POST   /auth/register          Create a clinic and its first admin
 POST   /auth/login             Exchange credentials for a token
 GET    /auth/me                Current user and clinic
 
-GET    /patients               ?search= &page= &limit=
+GET    /patients               ?search= &page= &limit=   (each row adds last_visit_at, next_visit_at)
 POST   /patients
 GET    /patients/:id
 PATCH  /patients/:id
@@ -309,6 +319,7 @@ DELETE /appointments/:id
 GET    /follow-ups             ?grouped=true &overdue=true &status= &tz_offset=
 POST   /follow-ups
 PATCH  /follow-ups/:id
+DELETE /follow-ups/:id             Open follow-ups only; completed ones are history (422)
 POST   /follow-ups/:id/complete    Completes and optionally books the next visit
 
 GET    /dashboard              ?tz_offset=
@@ -366,15 +377,17 @@ Named rather than hidden. Each is a considered tradeoff for a portfolio deployme
 
 **Hard deletes.** Deleting a patient removes their appointments and follow-ups via `ON DELETE CASCADE`. A clinical system would soft-delete for auditability — a `deleted_at` column and a filter in the scoping helper.
 
-**Demo clinics are never cleaned up.** Each visitor's demo clinic persists. At portfolio traffic this is negligible; at scale it needs a scheduled cleanup of clinics older than a day.
+**Demo clinics are never cleaned up.** Each visitor's demo clinic persists. At portfolio traffic this is negligible; at scale it needs a scheduled cleanup of clinics older than a day. The [privacy page](frontend/app/privacy/page.tsx) states this plainly.
 
 **No role enforcement beyond the model.** `admin` and `staff` exist and an `admin_required` decorator is implemented, but no endpoint currently restricts by role — there is no user management feature yet to restrict.
 
-**Patient selector loads 100 records.** The appointment scheduling dropdown fetches the first page of patients. Adequate for a pilot-scale clinic; a larger practice needs a searchable combobox querying as you type.
+**Patient selector loads 100 records.** The appointment scheduling and "Add follow-up" dropdowns fetch the first page of patients. Adequate for a pilot-scale clinic; a larger practice needs a searchable combobox querying as you type.
 
 **Clinic-wide double booking is not prevented.** The same patient can't be double-booked, but two different patients can share a time, because without practitioners, rooms or appointment durations the system can't know whether that's a clash. Adding a practitioner to appointments would make a per-practitioner rule possible. The per-patient check is also a read-then-write in the application; two simultaneous requests could both pass it. A PostgreSQL exclusion constraint would close that, at the cost of a fixed slot length.
 
 **Vercel preview deployments and the CSP.** Vercel's feedback toolbar on preview deployments loads scripts from Vercel's own domain, which the CSP blocks, so the toolbar won't appear on previews. Production is unaffected. Allow `https://vercel.live` in `script-src`, `connect-src` and `frame-src` if the toolbar is wanted.
+
+**"Recently completed" shows when a follow-up was due, not when it was done.** Follow-ups have no `completed_at` column yet; adding one is a small migration.
 
 **Frontend tests are absent.** Backend coverage is thorough; the frontend is verified manually. Component and flow tests would be the next addition.
 

@@ -64,6 +64,13 @@ def update_follow_up(follow_up_id: int):
     )
 
 
+@bp.delete("/follow-ups/<int:follow_up_id>")
+@auth_required
+def delete_follow_up(follow_up_id: int):
+    follow_up_service.delete_follow_up(follow_up_id)
+    return success_response(message="Follow-up removed.")
+
+
 @bp.post("/follow-ups/<int:follow_up_id>/complete")
 @auth_required
 def complete_follow_up(follow_up_id: int):

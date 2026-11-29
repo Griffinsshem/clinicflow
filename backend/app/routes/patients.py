@@ -18,8 +18,14 @@ def list_patients():
     patients, meta = patient_service.list_patients(
         search=request.args.get("search"), page=page, limit=limit
     )
+    visits = patient_service.visit_summary([patient.id for patient in patients])
+    no_visits = {"last_visit_at": None, "next_visit_at": None}
     return success_response(
-        data=[patient.to_dict() for patient in patients], meta=meta
+        data=[
+            {**patient.to_dict(), **visits.get(patient.id, no_visits)}
+            for patient in patients
+        ],
+        meta=meta,
     )
 
 

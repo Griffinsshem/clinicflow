@@ -3,6 +3,70 @@
 Notable changes to ClinicFlow, newest first. Each entry says what changed,
 why, and anything that has to be done when deploying it.
 
+## 2026-11-29 — Frontend and UX fixes from the demo review
+
+### Fixed
+- **Cancelling an appointment took one click.** After the data-integrity
+  change, an appointment whose only remaining move was "cancelled" showed
+  "Cancelled" as its primary button. The status menu
+  (`components/appointments/StatusMenu.tsx`) was rewritten: one primary
+  action per row (Confirm, Mark completed, Rebook) that is never cancel,
+  the rest in a "…" menu (`components/ui/ActionMenu.tsx`), and cancelling
+  always asks first ("Keep appointment" / "Cancel appointment").
+- **Raw enum values on screen** (`check_up`, `no_show`, "Scheduled" used
+  as a button). All labels now come from `frontend/lib/labels.ts`; buttons
+  use verbs ("Mark no-show", "Rebook").
+- **A slow response could overwrite a newer one.** `useApi` let an earlier
+  request finish last and replace the results of a later one (e.g. while
+  changing filters quickly). Stale responses are now dropped, and
+  `loading` is derived instead of set inside an effect.
+- Pre-existing lint errors in `Greeting.tsx`, `SearchInput.tsx`, the
+  patient page and `useApi.ts`; `eslint .` is now clean.
+
+### Added
+- **Edit appointments** from the appointments list and the patient page
+  ("Edit details" in the row menu). Past rows on the patient page get
+  actions too, so a morning visit still marked scheduled can be completed.
+- **Follow-ups:** "Add follow-up" on the follow-ups page with a patient
+  picker; on a patient, link a follow-up to a completed visit; edit the
+  date and reason; remove an open one by mistake (`DELETE /follow-ups/:id`,
+  refused with 422 for completed ones). Rows show a tap-to-call phone
+  link and a relative due date ("In 3 days"), with the full date on hover.
+  The summary reads "5 follow-ups need attention, for 4 patients."
+- **Patient list** has column headings, age, last visit and next visit.
+  The API adds `last_visit_at` / `next_visit_at` to each row from one
+  grouped query (`patient_service.visit_summary`), scoped to the clinic.
+- **Patient page** shows age beside the date of birth.
+- **Tab titles** per page ("Patients · ClinicFlow", the patient's name on
+  their record) instead of one title everywhere.
+- **Demo clarity:** `user.is_demo` from the API; a banner on every page of
+  a demo clinic; "Leave demo" with a confirmation instead of a silent sign
+  out. Registration refuses `@clinicflow.example` addresses.
+- **Privacy page** (`/privacy`, linked from the landing footer) stating
+  what is stored, the single session cookie, no trackers, and that demo
+  clinics are not yet deleted automatically.
+
+### Decisions
+- No delete button for appointments: cancelling keeps the visit in the
+  patient's history. The API endpoint stays for test-data mistakes.
+- "Recently completed" follow-ups show their due date, because there is
+  no `completed_at` column yet (listed under known limitations).
+
+### Verification
+- Backend: 176 tests pass, 11 new in `tests/test_ux_support.py`
+  (follow-up removal and clinic scoping, visit summary including no
+  cross-clinic leak, `is_demo`, demo-domain registration refused).
+- Frontend: `tsc` and `eslint .` clean; production build passes.
+- Browser run against a local API: demo banner and titles, patient
+  columns, cancel confirmation, appointment edit, follow-up add / edit /
+  remove, call links, "Leave demo" confirmation, zero CSP violations and
+  zero page errors.
+
+### Deploying
+No migrations and no new environment variables. Deploy the API first:
+the frontend reads the new `is_demo`, `last_visit_at` and
+`next_visit_at` fields, which an older API doesn't send.
+
 ## 2026-11-25 — Security headers and Content-Security-Policy
 
 ### Security

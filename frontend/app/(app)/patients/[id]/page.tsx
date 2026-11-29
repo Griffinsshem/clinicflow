@@ -7,6 +7,7 @@ import { ArrowLeft, CalendarPlus, Pencil, Plus, Trash2 } from "lucide-react";
 
 import { AppointmentForm } from "@/components/appointments/AppointmentForm";
 import { StatusMenu } from "@/components/appointments/StatusMenu";
+import { FollowUpActions } from "@/components/follow-ups/FollowUpActions";
 import { FollowUpForm } from "@/components/follow-ups/FollowUpForm";
 import { PatientForm } from "@/components/patients/PatientForm";
 import { AppointmentBadge, Badge } from "@/components/ui/Badge";
@@ -16,8 +17,10 @@ import { Modal } from "@/components/ui/Modal";
 import { Panel, PanelHeader } from "@/components/ui/Panel";
 import { EmptyState, ErrorState, SkeletonRows } from "@/components/ui/States";
 import { useApi } from "@/hooks/useApi";
+import { usePageTitle } from "@/hooks/usePageTitle";
 import { ApiError, api, timezoneOffsetMinutes } from "@/lib/client";
-import { formatDate, formatTime, humanise, relativeDays } from "@/lib/format";
+import { ageFrom, dueLabel, formatDate, formatTime, humanise } from "@/lib/format";
+import { typeLabel } from "@/lib/labels";
 import { useToast } from "@/providers/ToastProvider";
 import type { Appointment, FollowUp, Patient } from "@/types/api";
 
@@ -33,12 +36,18 @@ export default function PatientDetailPage({
   const toast = useToast();
 
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [editingAppointment, setEditingAppointment] = useState<Appointment | null>(null);
+  // Captured once per visit to the page: splitting upcoming from past
+  // must not read the clock during render (it would differ every render).
+  const [now] = useState(() => Date.now());
 
   const patientState = useApi<Patient>(`/patients/${id}`);
   const appointmentsState = useApi<Appointment[]>(`/patients/${id}/appointments`);
   const followUpsState = useApi<FollowUp[]>(
     `/patients/${id}/follow-ups?tz_offset=${timezoneOffsetMinutes()}`,
   );
+
+  usePageTitle(patientState.data?.full_name);
 
   const refetchAll = useCallback(() => {
     void patientState.refetch();
@@ -68,7 +77,6 @@ export default function PatientDetailPage({
   }
 
   const patient = patientState.data;
-  const now = Date.now();
   const appointments = appointmentsState.data ?? [];
   const upcoming = appointments
     .filter((a) => new Date(a.scheduled_at).getTime() >= now)
@@ -122,7 +130,7 @@ export default function PatientDetailPage({
                 {openFollowUps.map((followUp) => (
                   <li
                     key={followUp.id}
-                    className="flex items-start justify-between gap-3 px-4 py-3"
+                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
                   >
                     <div className="min-w-0">
                       <p className="text-ink">{followUp.reason}</p>
@@ -130,7 +138,7 @@ export default function PatientDetailPage({
                         Due {formatDate(followUp.follow_up_date)}
                       </p>
                     </div>
-                    <div className="shrink-0 text-right">
+                    <div className="flex shrink-0 items-center gap-2">
                       <Badge
                         tone={
                           followUp.is_overdue
@@ -140,12 +148,19 @@ export default function PatientDetailPage({
                               : "neutral"
                         }
                       >
-                        {followUp.is_overdue
-                          ? "Overdue"
-                          : followUp.is_due_today
-                            ? "Due today"
-                            : relativeDays(followUp.follow_up_date)}
+                        {followUp.is_overdue ? "Overdue" : dueLabel(followUp.follow_up_date)}
                       </Badge>
+                      <FollowUpActions
+                        followUp={{
+                          ...followUp,
+                          patient: followUp.patient ?? {
+                            id: patient.id,
+                            full_name: patient.full_name,
+                            phone: patient.phone,
+                          },
+                        }}
+                        onChanged={refetchAll}
+                      />
                     </div>
                   </li>
                 ))}
@@ -181,7 +196,7 @@ export default function PatientDetailPage({
                     key={appointment.id}
                     appointment={appointment}
                     onChanged={refetchAll}
-                    showActions
+                    onEdit={() => setEditingAppointment(appointment)}
                   />
                 ))}
               </ul>
@@ -204,6 +219,7 @@ export default function PatientDetailPage({
                     key={appointment.id}
                     appointment={appointment}
                     onChanged={refetchAll}
+                    onEdit={() => setEditingAppointment(appointment)}
                   />
                 ))}
               </ul>
@@ -249,6 +265,7 @@ export default function PatientDetailPage({
           >
             <FollowUpForm
               patient={patient}
+              visits={past}
               onSaved={() => {
                 setDialog(null);
                 toast("Follow-up added.");
@@ -256,6 +273,25 @@ export default function PatientDetailPage({
               }}
               onCancel={() => setDialog(null)}
             />
+          </Modal>
+
+          <Modal
+            open={editingAppointment !== null}
+            onClose={() => setEditingAppointment(null)}
+            title="Edit appointment"
+          >
+            {editingAppointment && (
+              <AppointmentForm
+                appointment={editingAppointment}
+                patient={patient}
+                onSaved={() => {
+                  setEditingAppointment(null);
+                  toast("Appointment updated.");
+                  void appointmentsState.refetch();
+                }}
+                onCancel={() => setEditingAppointment(null)}
+              />
+            )}
           </Modal>
 
           <ConfirmDialog
@@ -300,7 +336,9 @@ function PatientHeader({
             <div className="flex gap-1.5">
               <dt className="text-ink-subtle">Born</dt>
               <dd className="text-ink tabular">
-                {patient.date_of_birth ? formatDate(patient.date_of_birth) : "—"}
+                {patient.date_of_birth
+                  ? `${formatDate(patient.date_of_birth)} (age ${ageFrom(patient.date_of_birth)})`
+                  : "—"}
               </dd>
             </div>
             {patient.gender && (
@@ -330,11 +368,11 @@ function PatientHeader({
 function AppointmentRow({
   appointment,
   onChanged,
-  showActions = false,
+  onEdit,
 }: {
   appointment: Appointment;
   onChanged: () => void;
-  showActions?: boolean;
+  onEdit: () => void;
 }) {
   return (
     <li className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
@@ -344,7 +382,7 @@ function AppointmentRow({
           {formatTime(appointment.scheduled_at)}
         </p>
         <p className="mt-0.5 text-sm text-ink-muted">
-          {humanise(appointment.appointment_type)}
+          {typeLabel(appointment.appointment_type)}
         </p>
         {appointment.notes && (
           <p className="mt-1 text-sm text-ink-muted">{appointment.notes}</p>
@@ -352,9 +390,10 @@ function AppointmentRow({
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
-        {showActions && (
-          <StatusMenu appointment={appointment} onChanged={onChanged} />
-        )}
+        {/* On every row, past ones included: a visit from this morning
+            that is still "scheduled" needs marking completed, and notes
+            are added after a visit. */}
+        <StatusMenu appointment={appointment} onChanged={onChanged} onEdit={onEdit} />
         <AppointmentBadge status={appointment.status} />
       </div>
     </li>

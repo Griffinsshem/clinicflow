@@ -239,12 +239,20 @@ function SiteFooter() {
             A portfolio project. Sample data is fictional.
           </p>
         </div>
-        <a
-          href="https://github.com/Griffinsshem/clinicflow"
-          className="text-sm font-medium text-accent hover:underline"
-        >
-          Source on GitHub
-        </a>
+        <nav aria-label="Footer" className="flex items-center gap-5">
+          <Link
+            href="/privacy"
+            className="text-sm font-medium text-accent hover:underline"
+          >
+            Privacy
+          </Link>
+          <a
+            href="https://github.com/Griffinsshem/clinicflow"
+            className="text-sm font-medium text-accent hover:underline"
+          >
+            Source on GitHub
+          </a>
+        </nav>
       </div>
     </footer>
   );

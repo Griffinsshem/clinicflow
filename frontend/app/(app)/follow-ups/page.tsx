@@ -2,24 +2,29 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { Check } from "lucide-react";
+import { Phone, Plus } from "lucide-react";
 
-import { CompleteDialog } from "@/components/follow-ups/CompleteDialog";
+import { FollowUpActions } from "@/components/follow-ups/FollowUpActions";
+import { FollowUpForm } from "@/components/follow-ups/FollowUpForm";
 import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Modal } from "@/components/ui/Modal";
 import { Panel, PanelHeader } from "@/components/ui/Panel";
 import { EmptyState, ErrorState, SkeletonRows } from "@/components/ui/States";
 import { useApi } from "@/hooks/useApi";
 import { timezoneOffsetMinutes } from "@/lib/client";
-import { formatDate, relativeDays } from "@/lib/format";
+import { dueLabel, formatDate } from "@/lib/format";
 import { useToast } from "@/providers/ToastProvider";
-import type { FollowUp, GroupedFollowUps } from "@/types/api";
+import type { FollowUp, GroupedFollowUps, Patient } from "@/types/api";
 
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
 
 export default function FollowUpsPage() {
   const toast = useToast();
-  const [completing, setCompleting] = useState<FollowUp | null>(null);
+  const [adding, setAdding] = useState(false);
 
   const path = useMemo(
     () => `/follow-ups?grouped=true&tz_offset=${timezoneOffsetMinutes()}`,
@@ -27,33 +32,36 @@ export default function FollowUpsPage() {
   );
 
   const { data, loading, error, refetch } = useApi<GroupedFollowUps>(path);
+  // Only needed for the patient picker, so only fetched once it's opened.
+  const patientsState = useApi<Patient[]>(adding ? "/patients?limit=100" : null);
 
-  const outstanding =
-    (data?.overdue.length ?? 0) + (data?.due_today.length ?? 0);
+  const needingAttention = [...(data?.overdue ?? []), ...(data?.due_today ?? [])];
+  const patientCount = new Set(needingAttention.map((f) => f.patient_id)).size;
 
-  function handleCompleted(scheduled: boolean) {
-    setCompleting(null);
-    toast(
-      scheduled
-        ? "Follow-up completed and next appointment booked."
-        : "Follow-up completed.",
-    );
-    void refetch();
-  }
+  // Count follow-ups and patients separately: one patient can have
+  // several follow-ups due, and "5 patients" for 5 follow-ups across 3
+  // people overstates the day's calls.
+  const summary =
+    needingAttention.length === 0
+      ? "Nothing needs attention today."
+      : `${plural(needingAttention.length, "follow-up needs", "follow-ups need")} attention` +
+        (patientCount === needingAttention.length
+          ? "."
+          : `, for ${plural(patientCount, "patient", "patients")}.`);
 
   return (
     <div className="space-y-5">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight text-ink">
-          Follow-ups
-        </h1>
-        <p className="mt-0.5 text-ink-muted">
-          {loading
-            ? "\u00A0"
-            : outstanding === 0
-              ? "Nothing needs attention today."
-              : `${outstanding} ${outstanding === 1 ? "patient needs" : "patients need"} attention.`}
-        </p>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">
+            Follow-ups
+          </h1>
+          <p className="mt-0.5 text-ink-muted">{loading ? " " : summary}</p>
+        </div>
+        <Button variant="primary" onClick={() => setAdding(true)}>
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          Add follow-up
+        </Button>
       </header>
 
       {error ? (
@@ -77,7 +85,7 @@ export default function FollowUpsPage() {
             followUps={data.overdue}
             emptyTitle="Nothing overdue"
             emptyDescription="Follow-ups past their date will appear here."
-            onComplete={setCompleting}
+            onChanged={refetch}
           />
 
           <Section
@@ -86,7 +94,7 @@ export default function FollowUpsPage() {
             followUps={data.due_today}
             emptyTitle="Nothing due today"
             emptyDescription="Follow-ups dated today will appear here."
-            onComplete={setCompleting}
+            onChanged={refetch}
           />
 
           <Section
@@ -94,8 +102,8 @@ export default function FollowUpsPage() {
             tone="neutral"
             followUps={data.upcoming}
             emptyTitle="Nothing scheduled ahead"
-            emptyDescription="Add a follow-up from a patient's page."
-            onComplete={setCompleting}
+            emptyDescription="Use Add follow-up, or add one from a patient's page."
+            onChanged={refetch}
           />
 
           {data.completed.length > 0 && (
@@ -103,24 +111,20 @@ export default function FollowUpsPage() {
               <PanelHeader title="Recently completed" />
               <ul className="divide-y divide-hairline">
                 {data.completed.map((followUp) => (
-                  <li
-                    key={followUp.id}
-                    className="flex items-start justify-between gap-3 px-4 py-3"
-                  >
+                  <li key={followUp.id} className="flex items-center gap-3 px-4 py-3">
                     <Avatar
                       name={followUp.patient?.full_name ?? "?"}
                       size="sm"
                       className="opacity-60"
                     />
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <PatientLink followUp={followUp} muted />
-                      <p className="truncate text-sm text-ink-subtle">
-                        {followUp.reason}
-                      </p>
+                      <p className="truncate text-sm text-ink-subtle">{followUp.reason}</p>
                     </div>
-                    <Badge tone="quiet">
-                      {formatDate(followUp.follow_up_date)}
-                    </Badge>
+                    {/* The completion date isn't recorded yet; show what is. */}
+                    <span className="shrink-0 text-sm text-ink-subtle tabular">
+                      Was due {formatDate(followUp.follow_up_date)}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -129,11 +133,21 @@ export default function FollowUpsPage() {
         </>
       )}
 
-      <CompleteDialog
-        followUp={completing}
-        onDone={handleCompleted}
-        onCancel={() => setCompleting(null)}
-      />
+      <Modal open={adding} onClose={() => setAdding(false)} title="Add follow-up">
+        {patientsState.loading ? (
+          <SkeletonRows rows={3} />
+        ) : (
+          <FollowUpForm
+            patients={patientsState.data ?? []}
+            onSaved={() => {
+              setAdding(false);
+              toast("Follow-up added.");
+              void refetch();
+            }}
+            onCancel={() => setAdding(false)}
+          />
+        )}
+      </Modal>
     </div>
   );
 }
@@ -144,14 +158,14 @@ function Section({
   followUps,
   emptyTitle,
   emptyDescription,
-  onComplete,
+  onChanged,
 }: {
   title: string;
   tone: "brick" | "ochre" | "neutral";
   followUps: FollowUp[];
   emptyTitle: string;
   emptyDescription: string;
-  onComplete: (followUp: FollowUp) => void;
+  onChanged: () => void;
 }) {
   return (
     <Panel>
@@ -159,9 +173,7 @@ function Section({
         title={title}
         action={
           followUps.length > 0 ? (
-            <span className="text-sm text-ink-muted tabular">
-              {followUps.length}
-            </span>
+            <span className="text-sm text-ink-muted tabular">{followUps.length}</span>
           ) : undefined
         }
       />
@@ -171,38 +183,49 @@ function Section({
       ) : (
         <ul className="divide-y divide-hairline">
           {followUps.map((followUp) => (
-            <li
-              key={followUp.id}
-              className="px-4 py-3 sm:flex sm:items-center sm:gap-4"
-            >
+            <li key={followUp.id} className="px-4 py-3 sm:flex sm:items-center sm:gap-4">
               <div className="flex min-w-0 flex-1 items-center gap-3">
                 <Avatar name={followUp.patient?.full_name ?? "?"} size="sm" />
 
                 <div className="min-w-0 flex-1">
                   <PatientLink followUp={followUp} />
-                  <p className="truncate text-sm text-ink-muted">
-                    {followUp.reason}
-                  </p>
+                  <p className="truncate text-sm text-ink-muted">{followUp.reason}</p>
+                  <CallLink phone={followUp.patient?.phone} />
                 </div>
               </div>
 
               <div className="mt-2.5 flex items-center gap-2 pl-11 sm:mt-0 sm:pl-0">
                 <Badge tone={tone}>
-                  {tone === "brick"
-                    ? relativeDays(followUp.follow_up_date)
-                    : formatDate(followUp.follow_up_date)}
+                  <span title={formatDate(followUp.follow_up_date)}>
+                    {dueLabel(followUp.follow_up_date)}
+                  </span>
                 </Badge>
-
-                <Button size="sm" onClick={() => onComplete(followUp)}>
-                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                  Complete
-                </Button>
+                <FollowUpActions followUp={followUp} onChanged={onChanged} />
               </div>
             </li>
           ))}
         </ul>
       )}
     </Panel>
+  );
+}
+
+/**
+ * This list is who to call today, so the number is right there, and on a
+ * phone it dials with one tap.
+ */
+function CallLink({ phone }: { phone?: string | null }) {
+  if (!phone) {
+    return <p className="text-sm text-ink-subtle">No phone recorded</p>;
+  }
+  return (
+    <a
+      href={`tel:${phone.replace(/\s+/g, "")}`}
+      className="mt-0.5 inline-flex items-center gap-1 text-sm text-accent tabular hover:underline"
+    >
+      <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+      {phone}
+    </a>
   );
 }
 
@@ -216,7 +239,7 @@ function PatientLink({
   return (
     <Link
       href={`/patients/${followUp.patient_id}`}
-      className={`truncate font-medium hover:underline ${
+      className={`block truncate font-medium hover:underline ${
         muted ? "text-ink-muted" : "text-ink"
       }`}
     >

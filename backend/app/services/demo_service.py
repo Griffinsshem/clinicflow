@@ -14,7 +14,7 @@ from app.models.enums import (
 )
 from app.models.follow_up import FollowUp
 from app.models.patient import Patient
-from app.models.user import User
+from app.models.user import DEMO_EMAIL_DOMAIN, User
 
 _FIRST_NAMES = [
     "Grace", "Daniel", "Amina", "Peter", "Faith", "Joseph", "Mercy",
@@ -56,7 +56,7 @@ def create_demo_clinic(timezone_offset_minutes: int = 0) -> tuple[Clinic, User, 
     user = User(
         clinic_id=clinic.id,
         full_name="Ada Mwangi",
-        email=f"demo-{suffix}@clinicflow.example",
+        email=f"demo-{suffix}@{DEMO_EMAIL_DOMAIN}",
         role=UserRole.ADMIN,
     )
     user.set_password(password)

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
 
 function greetingFor(hour: number): string {
@@ -15,10 +15,17 @@ const DATE_FORMAT = new Intl.DateTimeFormat(undefined, {
   month: "long",
 });
 
-export function Greeting({ name }: { name: string }) {
-  const [now, setNow] = useState<Date | null>(null);
+// The greeting depends on the visitor's clock and time zone, so it is
+// read in the browser only. The server snapshot is null, which keeps the
+// server HTML and the first client render identical (no hydration
+// mismatch); the time is taken once per page load.
+let clientNow: Date | null = null;
+const noSubscription = () => () => {};
+const readClientNow = () => (clientNow ??= new Date());
+const readServerNow = () => null;
 
-  useEffect(() => setNow(new Date()), []);
+export function Greeting({ name }: { name: string }) {
+  const now = useSyncExternalStore(noSubscription, readClientNow, readServerNow);
 
   const firstName = name.trim().split(/\s+/)[0];
 

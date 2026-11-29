@@ -1,7 +1,7 @@
 import { cx } from "@/lib/utils";
 
+import { STATUS_LABELS } from "@/lib/labels";
 import type { AppointmentStatus } from "@/types/api";
-import { humanise } from "@/lib/format";
 
 
 type Tone = "neutral" | "accent" | "ochre" | "brick" | "quiet";
@@ -46,5 +46,5 @@ const APPOINTMENT_TONES: Record<AppointmentStatus, Tone> = {
 };
 
 export function AppointmentBadge({ status }: { status: AppointmentStatus }) {
-  return <Badge tone={APPOINTMENT_TONES[status]}>{humanise(status)}</Badge>;
+  return <Badge tone={APPOINTMENT_TONES[status]}>{STATUS_LABELS[status]}</Badge>;
 }
