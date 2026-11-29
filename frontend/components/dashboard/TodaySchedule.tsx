@@ -4,7 +4,8 @@ import { Avatar } from "@/components/ui/Avatar";
 import { AppointmentBadge } from "@/components/ui/Badge";
 import { Panel, PanelHeader } from "@/components/ui/Panel";
 import { EmptyState } from "@/components/ui/States";
-import { formatTime, humanise } from "@/lib/format";
+import { formatTime } from "@/lib/format";
+import { typeLabel } from "@/lib/labels";
 import type { Appointment } from "@/types/api";
 
 export function TodaySchedule({ appointments }: { appointments: Appointment[] }) {
@@ -49,7 +50,7 @@ export function TodaySchedule({ appointments }: { appointments: Appointment[] })
                     {appointment.patient?.full_name ?? "Unknown patient"}
                   </p>
                   <p className="text-sm text-ink-muted">
-                    {humanise(appointment.appointment_type)}
+                    {typeLabel(appointment.appointment_type)}
                   </p>
                 </div>
 

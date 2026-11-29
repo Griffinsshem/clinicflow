@@ -19,7 +19,8 @@ import { Pagination } from "@/components/ui/Pagination";
 import { Panel } from "@/components/ui/Panel";
 import { EmptyState, ErrorState, SkeletonRows } from "@/components/ui/States";
 import { useApi } from "@/hooks/useApi";
-import { formatTime, groupByDay, humanise } from "@/lib/format";
+import { formatTime, groupByDay } from "@/lib/format";
+import { typeLabel } from "@/lib/labels";
 import { useToast } from "@/providers/ToastProvider";
 import type { Appointment, Patient } from "@/types/api";
 
@@ -53,13 +54,17 @@ function AppointmentsView() {
   const toast = useToast();
 
   const [scheduling, setScheduling] = useState(false);
+  const [editing, setEditing] = useState<Appointment | null>(null);
 
-  const filters: AppointmentFilters = {
-    date_from: searchParams.get("date_from") ?? startOfToday(),
-    date_to: searchParams.get("date_to") ?? "",
-    status: searchParams.get("status") ?? "",
-    appointment_type: searchParams.get("appointment_type") ?? "",
-  };
+  const filters: AppointmentFilters = useMemo(
+    () => ({
+      date_from: searchParams.get("date_from") ?? startOfToday(),
+      date_to: searchParams.get("date_to") ?? "",
+      status: searchParams.get("status") ?? "",
+      appointment_type: searchParams.get("appointment_type") ?? "",
+    }),
+    [searchParams],
+  );
 
   const page = Number(searchParams.get("page") ?? 1);
 
@@ -191,7 +196,7 @@ function AppointmentsView() {
                           {appointment.patient?.full_name ?? "Unknown patient"}
                         </Link>
                         <p className="truncate text-sm text-ink-muted">
-                          {humanise(appointment.appointment_type)}
+                          {typeLabel(appointment.appointment_type)}
                           {appointment.patient?.phone && (
                             <span className="tabular">
                               {" \u00B7 "}
@@ -206,6 +211,7 @@ function AppointmentsView() {
                       <StatusMenu
                         appointment={appointment}
                         onChanged={refetch}
+                        onEdit={() => setEditing(appointment)}
                       />
                       <AppointmentBadge status={appointment.status} />
                     </div>
@@ -240,6 +246,24 @@ function AppointmentsView() {
           }}
           onCancel={() => setScheduling(false)}
         />
+      </Modal>
+
+      <Modal
+        open={editing !== null}
+        onClose={() => setEditing(null)}
+        title="Edit appointment"
+      >
+        {editing && (
+          <AppointmentForm
+            appointment={editing}
+            onSaved={() => {
+              setEditing(null);
+              toast("Appointment updated.");
+              void refetch();
+            }}
+            onCancel={() => setEditing(null)}
+          />
+        )}
       </Modal>
     </div>
   );

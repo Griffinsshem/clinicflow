@@ -1,6 +1,12 @@
 "use client";
 
 import { X } from "lucide-react";
+import {
+  APPOINTMENT_TYPE_LABELS,
+  APPOINTMENT_TYPES,
+  STATUS_LABELS,
+} from "@/lib/labels";
+import type { AppointmentStatus } from "@/types/api";
 
 import { Button } from "@/components/ui/Button";
 
@@ -60,11 +66,11 @@ export function FilterBar({
           className={SELECT}
         >
           <option value="">Any status</option>
-          <option value="scheduled">Scheduled</option>
-          <option value="confirmed">Confirmed</option>
-          <option value="completed">Completed</option>
-          <option value="cancelled">Cancelled</option>
-          <option value="no_show">No show</option>
+          {(Object.keys(STATUS_LABELS) as AppointmentStatus[]).map((status) => (
+            <option key={status} value={status}>
+              {STATUS_LABELS[status]}
+            </option>
+          ))}
         </select>
       </label>
 
@@ -76,10 +82,11 @@ export function FilterBar({
           className={SELECT}
         >
           <option value="">Any type</option>
-          <option value="consultation">Consultation</option>
-          <option value="check_up">Check-up</option>
-          <option value="follow_up">Follow-up</option>
-          <option value="other">Other</option>
+            {APPOINTMENT_TYPES.map((type) => (
+              <option key={type} value={type}>
+                {APPOINTMENT_TYPE_LABELS[type]}
+              </option>
+            ))}
         </select>
       </label>
 

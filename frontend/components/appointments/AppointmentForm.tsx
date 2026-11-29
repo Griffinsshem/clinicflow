@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { APPOINTMENT_TYPE_LABELS, APPOINTMENT_TYPES, STATUS_LABELS } from "@/lib/labels";
 
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { ApiError, api } from "@/lib/client";
-import { humanise } from "@/lib/format";
 import {
   isLocked,
   minBookingValue,
@@ -57,7 +57,7 @@ export function AppointmentForm({
   // type (the API enforces this); only the notes can still change.
   const locked = appointment ? isLocked(appointment) : false;
   const lockedHint = appointment
-    ? `${humanise(appointment.status)} appointments keep their date and type.`
+    ? `${STATUS_LABELS[appointment.status]} appointments keep their date and type.`
     : undefined;
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -170,10 +170,11 @@ export function AppointmentForm({
             disabled={locked}
             defaultValue={appointment?.appointment_type ?? "consultation"}
           >
-            <option value="consultation">Consultation</option>
-            <option value="check_up">Check-up</option>
-            <option value="follow_up">Follow-up</option>
-            <option value="other">Other</option>
+            {APPOINTMENT_TYPES.map((type) => (
+              <option key={type} value={type}>
+                {APPOINTMENT_TYPE_LABELS[type]}
+              </option>
+            ))}
           </select>
         )}
       </Field>

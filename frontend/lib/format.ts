@@ -40,6 +40,28 @@ export function relativeDays(isoDate: string, today = new Date()): string {
   return RELATIVE.format(days, "day");
 }
 
+/**
+ * When a follow-up is due, relative to today: "Today", "Tomorrow",
+ * "In 3 days", "2 days ago". Used everywhere a due date is shown as a
+ * badge, so "Due today" never reads as a bare date on one screen and
+ * "today" on another.
+ */
+export function dueLabel(isoDate: string, today = new Date()): string {
+  const label = relativeDays(isoDate, today);
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+/** Whole years since a YYYY-MM-DD date of birth. */
+export function ageFrom(isoDate: string, today = new Date()): number {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  let age = today.getFullYear() - year;
+  const birthdayPassed =
+    today.getMonth() + 1 > month ||
+    (today.getMonth() + 1 === month && today.getDate() >= day);
+  if (!birthdayPassed) age -= 1;
+  return age;
+}
+
 export function humanise(value: string): string {
   const spaced = value.replace(/_/g, " ");
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);

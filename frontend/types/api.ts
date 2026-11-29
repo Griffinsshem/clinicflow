@@ -29,6 +29,8 @@ export interface User {
   email: string;
   role: UserRole;
   created_at: string;
+  /** True for the throwaway accounts behind "Explore the demo". */
+  is_demo: boolean;
 }
 
 export interface Patient {
@@ -40,6 +42,10 @@ export interface Patient {
   phone: string | null;
   email: string | null;
   created_at: string;
+  /** Present on the patient list only: latest completed visit. */
+  last_visit_at?: string | null;
+  /** Present on the patient list only: next scheduled or confirmed visit. */
+  next_visit_at?: string | null;
 }
 
 export interface PatientSummary {
