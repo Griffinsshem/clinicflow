@@ -78,6 +78,22 @@ def get_follow_up(follow_up_id: int) -> FollowUp:
     return get_scoped_or_404(FollowUp, follow_up_id, "Follow-up")
 
 
+def delete_follow_up(follow_up_id: int) -> None:
+    """
+    Remove a follow-up that was added by mistake.
+
+    Only open follow-ups can be removed. A completed follow-up records
+    that the patient was followed up, which is history, so it stays.
+    """
+    follow_up = get_scoped_or_404(FollowUp, follow_up_id, "Follow-up")
+    if follow_up.status == FollowUpStatus.COMPLETED:
+        message = "A completed follow-up is part of the patient's history and can't be removed."
+        raise ApiError(message, 422, {"status": message})
+
+    db.session.delete(follow_up)
+    db.session.commit()
+
+
 def create_follow_up(data: dict) -> FollowUp:
     get_scoped_or_404(Patient, data["patient_id"], "Patient")
     if data.get("appointment_id") is not None:

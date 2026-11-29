@@ -14,6 +14,12 @@ from app.models.base import BaseModel, enum_column
 from app.models.enums import UserRole
 
 
+# Demo accounts (POST /demo) get an address on this reserved domain
+# (.example can never be a real mailbox). It is how the app tells a demo
+# login from a real one; registration refuses it.
+DEMO_EMAIL_DOMAIN = "clinicflow.example"
+
+
 class User(BaseModel):
     __tablename__ = "users"
 
@@ -46,6 +52,10 @@ class User(BaseModel):
         """Constant-time comparison, courtesy of Werkzeug."""
         return check_password_hash(self.password_hash, raw_password)
 
+    @property
+    def is_demo(self) -> bool:
+        return self.email.lower().endswith(f"@{DEMO_EMAIL_DOMAIN}")
+
     def to_dict(self) -> dict:
         return {
             "id": self.id,
@@ -53,5 +63,6 @@ class User(BaseModel):
             "full_name": self.full_name,
             "email": self.email,
             "role": self.role.value,
+            "is_demo": self.is_demo,
             "created_at": self.created_at.isoformat(),
         }

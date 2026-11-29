@@ -2,6 +2,7 @@
 
 from pydantic import EmailStr, Field, field_validator
 
+from app.models.user import DEMO_EMAIL_DOMAIN
 from app.schemas.base import StrictModel
 
 PASSWORD_MIN_LENGTH = 10
@@ -21,6 +22,14 @@ class RegisterSchema(StrictModel):
     full_name: str = Field(min_length=2, max_length=120)
     email: EmailStr = Field(max_length=255)
     password: str = Field(min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
+
+    @field_validator("email")
+    @classmethod
+    def reject_demo_domain(cls, value: str) -> str:
+        # Reserved for demo accounts; see DEMO_EMAIL_DOMAIN.
+        if value.lower().endswith(f"@{DEMO_EMAIL_DOMAIN}"):
+            raise ValueError("Use your own email address.")
+        return value
 
     @field_validator("password")
     @classmethod
