@@ -65,7 +65,7 @@ backend/
     schemas/     Pydantic request validation
     utils/       Scoping, decorators, response envelope
   migrations/    Alembic revisions
-  tests/         206 tests
+  tests/         274 tests
 
 frontend/
   app/
@@ -205,6 +205,16 @@ The dashboard issues nine SQL statements regardless of clinic size. Every metric
 
 **The demo creates a fresh clinic per visitor.** A shared demo account means shared mutable state: one visitor deletes a patient, the next sees it missing. Per-visitor clinics need no reset job and exercise the same isolation guarantees as a real signup.
 
+**The demo reads like a real clinic, whatever day it's opened.** [`demo_service.py`](backend/app/services/demo_service.py) builds a small Kenyan clinic a month into using ClinicFlow:
+- 24 patients, with first names that match the recorded gender and no repeated names. Two children share a parent's surname and phone number. Some adults have an `example.com` email, and some phone numbers are stored in local format.
+- Open Monday to Saturday (Saturday mornings), closed Sundays. Today is always open, so the dashboard is never empty.
+- One practitioner: one booking per slot, each patient at most once a day, and everyone has been seen at least once.
+- Statuses follow the clock. Anything earlier than now has an outcome; anything later is booked.
+- Two recent no-shows. One already has a call-back follow-up; the other is left for a visitor to try "Add call-back follow-up" and "Rebook".
+- Reception notes only, never clinical ones.
+
+The headline numbers are fixed (24 patients, 4 today, 32 upcoming, 5 needing attention), so the landing page preview shows what a visitor then sees. [`tests/test_demo_data.py`](backend/tests/test_demo_data.py) checks every rule above for each day of a week, at three times of day, in three time zones, plus the dashboard numbers.
+
 **Demo accounts say so.** Demo users have an address at `clinicflow.example` (a reserved domain), exposed as `user.is_demo`. While signed in to one, every page shows a banner (don't enter real patient details; the clinic can't be reopened), and "Sign out" becomes "Leave demo" with a confirmation. Registration refuses that domain so a real account can never look like a demo.
 
 ---
@@ -266,7 +276,7 @@ npm run dev                  # http://localhost:3000
 ### Tests
 
 ```bash
-cd backend && pytest -q                       # 206 tests
+cd backend && pytest -q                       # 274 tests
 pytest tests/test_clinic_isolation.py -v      # the isolation suite
 ```
 
@@ -322,6 +332,7 @@ GET    /patients/:id/appointments
 GET    /patients/:id/follow-ups
 
 GET    /appointments           ?date_from= &date_to= &status= &appointment_type=
+                                (soonest first when date_from is given, else newest first)
 POST   /appointments
 GET    /appointments/:id
 PATCH  /appointments/:id
