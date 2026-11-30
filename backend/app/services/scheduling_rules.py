@@ -111,10 +111,9 @@ def check_status_time(appointment: Appointment, new_status: AppointmentStatus) -
     """
     A status change must agree with when the visit is booked.
 
-    Only checks the outcomes that assert the visit has happened. Moving to
-    scheduled or confirmed is not time-checked here: rebooking a no-show
-    keeps its old time until staff pick a new one in the edit form, where
-    check_booking_time applies.
+    Only checks the outcomes that assert the visit has happened (completed,
+    no-show). Moving to confirmed keeps the booked time, which
+    check_booking_time already accepted.
     """
     now = _now()
     if (
@@ -138,15 +137,10 @@ def check_locked_fields(appointment: Appointment, changes: dict) -> None:
     """
     Completed, cancelled and no-show appointments keep their time and type.
 
-    A no-show may be rebooked by moving it back to scheduled; a new time
-    can be set in the same request, or afterwards.
+    To see a no-show patient again, book a new appointment; the missed
+    one stays as it was.
     """
     if appointment.status not in LOCKED_STATUSES:
-        return
-    if (
-        appointment.status == AppointmentStatus.NO_SHOW
-        and changes.get("status") == AppointmentStatus.SCHEDULED
-    ):
         return
 
     label = appointment.status.value.replace("_", "-")

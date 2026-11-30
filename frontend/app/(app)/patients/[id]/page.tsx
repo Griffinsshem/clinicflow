@@ -19,7 +19,7 @@ import { EmptyState, ErrorState, SkeletonRows } from "@/components/ui/States";
 import { useApi } from "@/hooks/useApi";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { ApiError, api, timezoneOffsetMinutes } from "@/lib/client";
-import { ageFrom, dueLabel, formatDate, formatTime, humanise } from "@/lib/format";
+import { ageFrom, bookedLabel, dueLabel, formatDate, formatTime, humanise } from "@/lib/format";
 import { typeLabel } from "@/lib/labels";
 import { useToast } from "@/providers/ToastProvider";
 import type { Appointment, FollowUp, Patient } from "@/types/api";
@@ -141,14 +141,20 @@ export default function PatientDetailPage({
                     <div className="flex shrink-0 items-center gap-2">
                       <Badge
                         tone={
-                          followUp.is_overdue
-                            ? "brick"
-                            : followUp.is_due_today
-                              ? "ochre"
-                              : "neutral"
+                          followUp.booked_for
+                            ? "accent"
+                            : followUp.is_overdue
+                              ? "brick"
+                              : followUp.is_due_today
+                                ? "ochre"
+                                : "neutral"
                         }
                       >
-                        {followUp.is_overdue ? "Overdue" : dueLabel(followUp.follow_up_date)}
+                        {followUp.booked_for
+                          ? bookedLabel(followUp.booked_for)
+                          : followUp.is_overdue
+                            ? "Overdue"
+                            : dueLabel(followUp.follow_up_date)}
                       </Badge>
                       <FollowUpActions
                         followUp={{

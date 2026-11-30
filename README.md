@@ -20,9 +20,9 @@ It is deliberately **not** a hospital management system. There is no billing, no
 
 | | |
 |---|---|
-| **Patients** | Records with search, pagination, age and last/next visit at a glance, and a full visit history per person |
+| **Patients** | Records with search (phone numbers match as 07… or +254 7…), pagination, age and last/next visit at a glance, and a full visit history per person |
 | **Appointments** | Scheduling with validated status transitions and date, status and type filters |
-| **Follow-ups** | Commitments to see someone again, grouped by urgency, with one-tap call links; added from the list or a patient's visit, edited, removed, or completed atomically with the next booking |
+| **Follow-ups** | Commitments to see someone again, grouped by urgency, with one-tap call links; added from the list, a patient's visit or a missed appointment, edited, removed, or completed atomically with the next booking. A patient who already has a visit booked moves to "Booked" instead of piling up as overdue |
 | **Dashboard** | Today's schedule, outstanding follow-ups, and the week's shape |
 
 Every record belongs to a clinic, and no clinic can see another's data — enforced in the database schema, not only in application code. See [clinic isolation](#clinic-isolation-the-central-design-decision) below.
@@ -65,7 +65,7 @@ backend/
     schemas/     Pydantic request validation
     utils/       Scoping, decorators, response envelope
   migrations/    Alembic revisions
-  tests/         165 tests
+  tests/         206 tests
 
 frontend/
   app/
@@ -165,7 +165,7 @@ These rules live in one module, [`scheduling_rules.py`](backend/app/services/sch
 
 | Rule | Why |
 |---|---|
-| Completed, cancelled and no-show appointments keep their date, time and type. Notes stay editable. A no-show can be rebooked. | What happened is history. Staff still add visit notes afterwards. |
+| Completed, cancelled and no-show appointments keep their date, time and type. Notes stay editable. A no-show is never turned back into a booking; rebooking creates a new appointment. A no-show recorded by mistake can be corrected to completed. | What happened is history, including that a patient missed a visit. Staff still add visit notes afterwards. |
 | A follow-up's status changes only through **Complete**. A completed follow-up's date is fixed and it cannot be reopened. | Completing can also book the next visit in the same transaction; a PATCH that flips the status would skip that. |
 | A follow-up can only link to an appointment of the same patient. | Otherwise the clinic's own records contradict each other. |
 | New bookings must start no earlier than an hour ago (walk-ins) and no more than two years ahead. A visit can't be marked completed or no-show before it has happened. Past visits can still be recorded as completed. Follow-up dates run from today to two years out. | Catches typos (2062 for 2026) and states that can't be true, such as a follow-up overdue the moment it is created. |
@@ -183,11 +183,19 @@ The dashboard issues nine SQL statements regardless of clinic size. Every metric
 
 **Status transitions are validated.** An appointment cannot go from `cancelled` to `completed`. The rules live in `appointment_service.py`; the UI shows only reachable options so staff never click something that fails.
 
-**Cancelling is never one click.** Each appointment row has one primary action (Confirm, Mark completed, Rebook) and a "…" menu for the rest. Cancel lives only in the menu and asks first, because it notifies nobody and is easy to hit by mistake on a phone. The primary action is never cancel, even when it's the only transition left.
+**Cancelling is never one click.** Each appointment row has one primary action (Confirm, Mark completed, or Rebook on a no-show) and a "…" menu for the rest. Cancel lives only in the menu and asks first, because it notifies nobody and is easy to hit by mistake on a phone. The primary action is never cancel, even when it's the only transition left.
 
 **Appointments are cancelled, not deleted, from the UI.** A cancelled visit is part of the patient's record ("cancelled twice this year" matters). The API keeps `DELETE /appointments/:id` for mistakes made in testing, but no screen offers it.
 
 **Follow-ups can be removed only while open.** An open follow-up entered by mistake can go; a completed one is history and the API refuses (422).
+
+**A follow-up whose patient is already booked is "booked", not overdue.** Once a patient has a scheduled or confirmed visit (from the start of the clinic's today), their open follow-ups move to a Booked group with the visit's time, and drop out of the overdue and due-today lists, the dashboard's "Needs attention" and the `overdue=true` filter. Nobody needs to phone them. The follow-up stays open until staff complete it: if the visit is cancelled or missed, it shows as overdue again by itself. Computed on read (`follow_up_service.has_booked_visit`), never stored, for the same reason as overdue.
+
+**Completing a follow-up records when and who.** `completed_at` and `completed_by` are set by Complete, and a database CHECK keeps `completed_at` in step with the status. Follow-ups completed before this existed were backfilled with their last-updated time; who completed them was never recorded and stays empty.
+
+**A missed visit stays missed.** A no-show row offers Rebook, which opens a new booking for the same patient and visit type, and "Add call-back follow-up", which creates a follow-up due today, linked to the missed visit. The no-show itself is never moved: "missed twice this year" is part of the record.
+
+**Phone search ignores formatting.** Numbers are stored as typed, so search compares digits only and treats a leading 0 and the 254 country code as the same: "0712 345", "+254 712 345" and "254712345" find the same patient. A term needs at least three digits before it is tried as a phone number. Built for Kenyan clinics; another country needs `COUNTRY_CODE` in `patient_service.py` changed.
 
 **Labels come from one place.** Enum values (`check_up`, `no_show`) never reach the screen; `frontend/lib/labels.ts` maps them to the words staff use, and every badge, filter, form and toast reads from it.
 
@@ -258,7 +266,7 @@ npm run dev                  # http://localhost:3000
 ### Tests
 
 ```bash
-cd backend && pytest -q                       # 165 tests
+cd backend && pytest -q                       # 206 tests
 pytest tests/test_clinic_isolation.py -v      # the isolation suite
 ```
 
@@ -304,7 +312,8 @@ POST   /auth/register          Create a clinic and its first admin
 POST   /auth/login             Exchange credentials for a token
 GET    /auth/me                Current user and clinic
 
-GET    /patients               ?search= &page= &limit=   (each row adds last_visit_at, next_visit_at)
+GET    /patients               ?search= &page= &limit=   (each row adds last_visit_at, next_visit_at;
+                                page below 1 is treated as 1, limit is capped at 100)
 POST   /patients
 GET    /patients/:id
 PATCH  /patients/:id
@@ -319,6 +328,8 @@ PATCH  /appointments/:id
 DELETE /appointments/:id
 
 GET    /follow-ups             ?grouped=true &overdue=true &status= &tz_offset=
+                                (grouped: overdue, due_today, upcoming, booked, completed;
+                                 each follow-up has booked_for, completed_at, completed_by)
 POST   /follow-ups
 PATCH  /follow-ups/:id
 DELETE /follow-ups/:id             Open follow-ups only; completed ones are history (422)
@@ -388,8 +399,6 @@ Named rather than hidden. Each is a considered tradeoff for a portfolio deployme
 **Clinic-wide double booking is not prevented.** The same patient can't be double-booked, but two different patients can share a time, because without practitioners, rooms or appointment durations the system can't know whether that's a clash. Adding a practitioner to appointments would make a per-practitioner rule possible. The per-patient check is also a read-then-write in the application; two simultaneous requests could both pass it. A PostgreSQL exclusion constraint would close that, at the cost of a fixed slot length.
 
 **Vercel preview deployments and the CSP.** Vercel's feedback toolbar on preview deployments loads scripts from Vercel's own domain, which the CSP blocks, so the toolbar won't appear on previews. Production is unaffected. Allow `https://vercel.live` in `script-src`, `connect-src` and `frame-src` if the toolbar is wanted.
-
-**"Recently completed" shows when a follow-up was due, not when it was done.** Follow-ups have no `completed_at` column yet; adding one is a small migration.
 
 **Frontend tests are absent.** Backend coverage is thorough; the frontend is verified manually. Component and flow tests would be the next addition.
 

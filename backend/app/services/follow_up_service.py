@@ -1,6 +1,8 @@
-from datetime import date
+from datetime import date, datetime, timezone
 
-from sqlalchemy import Select, and_, or_
+from flask import g
+
+from sqlalchemy import ColumnElement, Select, and_, exists, func, not_, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.extensions import db
@@ -14,11 +16,67 @@ from app.utils.pagination import paginate
 from app.utils.scoping import current_clinic_id, get_scoped_or_404, scoped_query
 
 
+# --- Booked follow-ups -------------------------------------------------------
+#
+# An open follow-up whose patient already has a visit booked is in hand:
+# nobody needs to phone them. Such follow-ups are reported as "booked"
+# (with the visit's time) instead of overdue or due today, and are left
+# out of every "needs attention" count. The follow-up itself stays open
+# until staff complete it; if the booked visit is cancelled or missed,
+# the follow-up shows as overdue again on its own.
+#
+# A visit counts from the start of the clinic's today, so one later
+# today, or one this morning that hasn't been marked yet, still counts.
+
+ACTIVE_VISIT_STATUSES = (AppointmentStatus.SCHEDULED, AppointmentStatus.CONFIRMED)
+
+
+def has_booked_visit(since: datetime) -> ColumnElement[bool]:
+    """SQL condition: the follow-up's patient has a visit booked from `since`."""
+    return exists().where(
+        Appointment.clinic_id == FollowUp.clinic_id,
+        Appointment.patient_id == FollowUp.patient_id,
+        Appointment.status.in_(ACTIVE_VISIT_STATUSES),
+        Appointment.scheduled_at >= since,
+    )
+
+
+def next_visits(patient_ids: list[int], since: datetime) -> dict[int, datetime]:
+    """Each patient's earliest booked visit from `since`, in one query."""
+    if not patient_ids:
+        return {}
+    rows = db.session.execute(
+        select(Appointment.patient_id, func.min(Appointment.scheduled_at))
+        .where(
+            Appointment.clinic_id == current_clinic_id(),
+            Appointment.patient_id.in_(set(patient_ids)),
+            Appointment.status.in_(ACTIVE_VISIT_STATUSES),
+            Appointment.scheduled_at >= since,
+        )
+        .group_by(Appointment.patient_id)
+    ).all()
+    return dict(rows)
+
+
+def serialize(
+    follow_ups: list[FollowUp], today: date, since: datetime, include_patient: bool = True
+) -> list[dict]:
+    """to_dict() for each follow-up, with booked_for filled in for open ones."""
+    open_patient_ids = [f.patient_id for f in follow_ups if f.status == FollowUpStatus.UPCOMING]
+    booked = next_visits(open_patient_ids, since)
+    return [
+        f.to_dict(today, include_patient=include_patient, booked_for=booked.get(f.patient_id))
+        for f in follow_ups
+    ]
+
+
 def _base_query() -> Select:
-    return scoped_query(FollowUp).options(selectinload(FollowUp.patient))
+    return scoped_query(FollowUp).options(
+        selectinload(FollowUp.patient), selectinload(FollowUp.completed_by)
+    )
 
 
-def _apply_filters(stmt: Select, filters: dict, today: date) -> Select:
+def _apply_filters(stmt: Select, filters: dict, today: date, since: datetime) -> Select:
     if patient_id := filters.get("patient_id"):
         stmt = stmt.where(FollowUp.patient_id == patient_id)
 
@@ -30,6 +88,7 @@ def _apply_filters(stmt: Select, filters: dict, today: date) -> Select:
             and_(
                 FollowUp.status == FollowUpStatus.UPCOMING,
                 FollowUp.follow_up_date < today,
+                not_(has_booked_visit(since)),
             )
         )
 
@@ -42,12 +101,14 @@ def _apply_filters(stmt: Select, filters: dict, today: date) -> Select:
     return stmt
 
 
-def list_follow_ups(filters: dict, today: date, page: int, limit: int):
-    stmt = _apply_filters(_base_query(), filters, today).order_by(FollowUp.follow_up_date)
+def list_follow_ups(filters: dict, today: date, since: datetime, page: int, limit: int):
+    stmt = _apply_filters(_base_query(), filters, today, since).order_by(
+        FollowUp.follow_up_date
+    )
     return paginate(stmt, page, limit)
 
 
-def list_grouped(today: date) -> dict[str, list[dict]]:
+def list_grouped(today: date, since: datetime) -> dict[str, list[dict]]:
     outstanding = db.session.scalars(
         _base_query()
         .where(FollowUp.status == FollowUpStatus.UPCOMING)
@@ -57,20 +118,27 @@ def list_grouped(today: date) -> dict[str, list[dict]]:
     completed = db.session.scalars(
         _base_query()
         .where(FollowUp.status == FollowUpStatus.COMPLETED)
-        .order_by(FollowUp.follow_up_date.desc())
+        .order_by(FollowUp.completed_at.desc(), FollowUp.id.desc())
         .limit(20)
     ).all()
 
-    groups: dict[str, list[dict]] = {"overdue": [], "due_today": [], "upcoming": []}
-    for follow_up in outstanding:
-        if follow_up.follow_up_date < today:
-            groups["overdue"].append(follow_up.to_dict(today, include_patient=True))
-        elif follow_up.follow_up_date == today:
-            groups["due_today"].append(follow_up.to_dict(today, include_patient=True))
+    groups: dict[str, list[dict]] = {
+        "overdue": [],
+        "due_today": [],
+        "upcoming": [],
+        "booked": [],
+    }
+    for item in serialize(list(outstanding), today, since):
+        if item["booked_for"] is not None:
+            groups["booked"].append(item)
+        elif item["is_overdue"]:
+            groups["overdue"].append(item)
+        elif item["is_due_today"]:
+            groups["due_today"].append(item)
         else:
-            groups["upcoming"].append(follow_up.to_dict(today, include_patient=True))
+            groups["upcoming"].append(item)
 
-    groups["completed"] = [f.to_dict(today, include_patient=True) for f in completed]
+    groups["completed"] = serialize(list(completed), today, since)
     return groups
 
 
@@ -159,6 +227,8 @@ def complete_follow_up(
         )
 
     follow_up.status = FollowUpStatus.COMPLETED
+    follow_up.completed_at = datetime.now(timezone.utc)
+    follow_up.completed_by_user_id = g.current_user.id
 
     appointment = None
     if booking_next:
@@ -175,11 +245,11 @@ def complete_follow_up(
     return follow_up, appointment
 
 
-def list_for_patient(patient_id: int, today: date) -> list[dict]:
+def list_for_patient(patient_id: int, today: date, since: datetime) -> list[dict]:
     get_scoped_or_404(Patient, patient_id, "Patient")
     stmt = (
-        scoped_query(FollowUp)
+        _base_query()
         .where(FollowUp.patient_id == patient_id)
         .order_by(FollowUp.follow_up_date.desc())
     )
-    return [f.to_dict(today) for f in db.session.scalars(stmt).all()]
+    return serialize(list(db.session.scalars(stmt).all()), today, since, include_patient=False)

@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { ApiError, api } from "@/lib/client";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatTime } from "@/lib/format";
 import { typeLabel } from "@/lib/labels";
 import { todayValue } from "@/lib/scheduling";
 import type { Appointment, FollowUp, Patient } from "@/types/api";
@@ -27,19 +27,23 @@ function defaultDate(): string {
  *   picker is shown.
  * - To edit: pass `followUp`. The patient and linked visit are fixed;
  *   the date and reason can change.
+ * - After a no-show: pass `patient` and `missedVisit`. The follow-up is
+ *   linked to the missed visit, due today, with a call-back reason.
  */
 export function FollowUpForm({
   patient,
   patients,
   visits,
   followUp,
+  missedVisit,
   onSaved,
   onCancel,
 }: {
-  patient?: Patient;
+  patient?: Pick<Patient, "id" | "full_name">;
   patients?: Patient[];
   visits?: Appointment[];
   followUp?: FollowUp;
+  missedVisit?: Appointment;
   onSaved: (followUp: FollowUp) => void;
   onCancel: () => void;
 }) {
@@ -51,6 +55,9 @@ export function FollowUpForm({
   const fixedPatientName = followUp?.patient?.full_name ?? patient?.full_name;
   // Visits a follow-up can come from: ones that happened.
   const linkableVisits = (visits ?? []).filter((visit) => visit.status === "completed");
+  const missedReason = missedVisit
+    ? `Missed the ${formatDate(missedVisit.scheduled_at)} ${formatTime(missedVisit.scheduled_at)} visit: call to rebook`
+    : undefined;
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -71,7 +78,7 @@ export function FollowUpForm({
         onSaved(result.data);
       } else {
         const patientId = patient?.id ?? Number(form.get("patient_id"));
-        const visitId = form.get("appointment_id");
+        const visitId = missedVisit?.id ?? form.get("appointment_id");
         const result = await api.post<FollowUp>("/follow-ups", {
           patient_id: patientId,
           follow_up_date: followUpDate,
@@ -126,7 +133,17 @@ export function FollowUpForm({
         </Field>
       )}
 
-      {!isEdit && linkableVisits.length > 0 && (
+      {missedVisit && (
+        <div>
+          <p className="text-sm font-medium text-ink">Missed visit</p>
+          <p className="mt-1 text-ink-muted">
+            {formatDate(missedVisit.scheduled_at)}, {formatTime(missedVisit.scheduled_at)}{" "}
+            {"·"} {typeLabel(missedVisit.appointment_type)}
+          </p>
+        </div>
+      )}
+
+      {!isEdit && !missedVisit && linkableVisits.length > 0 && (
         <Field
           label="From visit"
           error={errors.appointment_id}
@@ -156,7 +173,9 @@ export function FollowUpForm({
             // Not when editing: an overdue follow-up's date is already in
             // the past, and a min would block saving just a new reason.
             min={isEdit ? undefined : todayValue()}
-            defaultValue={followUp?.follow_up_date ?? defaultDate()}
+            defaultValue={
+              followUp?.follow_up_date ?? (missedVisit ? todayValue() : defaultDate())
+            }
           />
         )}
       </Field>
@@ -175,7 +194,7 @@ export function FollowUpForm({
             minLength={3}
             maxLength={500}
             placeholder="Review blood pressure readings"
-            defaultValue={followUp?.reason}
+            defaultValue={followUp?.reason ?? missedReason}
           />
         )}
       </Field>

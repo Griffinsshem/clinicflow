@@ -74,8 +74,13 @@ export interface FollowUp {
   follow_up_date: string;
   reason: string;
   status: FollowUpStatus;
+  /** False when the patient already has a visit booked (see booked_for). */
   is_overdue: boolean;
   is_due_today: boolean;
+  /** The patient's next booked visit, for an open follow-up; else null. */
+  booked_for: string | null;
+  completed_at: string | null;
+  completed_by: { id: number; full_name: string } | null;
   created_at: string;
   patient?: PatientSummary;
 }
@@ -84,6 +89,8 @@ export interface GroupedFollowUps {
   overdue: FollowUp[];
   due_today: FollowUp[];
   upcoming: FollowUp[];
+  /** Open, but the patient already has a visit booked. */
+  booked: FollowUp[];
   completed: FollowUp[];
 }
 

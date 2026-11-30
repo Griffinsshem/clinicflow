@@ -37,6 +37,11 @@ PATIENT_COUNT = 14
 DAY_RANGE = range(-6, 9)
 FOLLOW_UP_OFFSETS = [-9, -5, -2, 0, 0, 3, 8, 15, 21]
 
+# Patients with open follow-ups and nothing booked: the people staff need
+# to phone. They get no future appointments, so their follow-ups show as
+# overdue, due today or upcoming rather than "booked".
+PATIENTS_TO_CALL = 5
+
 
 def _full_name() -> str:
     return f"{random.choice(_FIRST_NAMES)} {random.choice(_LAST_NAMES)}"
@@ -65,10 +70,13 @@ def create_demo_clinic(timezone_offset_minutes: int = 0) -> tuple[Clinic, User, 
     patients = _seed_patients(clinic.id)
     db.session.flush()
 
-    appointments = _seed_appointments(clinic.id, patients, today, tz)
+    to_call = random.sample(patients, PATIENTS_TO_CALL)
+    appointments = _seed_appointments(
+        clinic.id, patients, today, tz, not_booked={p.id for p in to_call}
+    )
     db.session.flush()
 
-    _seed_follow_ups(clinic.id, patients, appointments, today)
+    _seed_follow_ups(clinic.id, patients, to_call, appointments, today, tz, user.id)
 
     db.session.commit()
     return clinic, user, password
@@ -92,9 +100,14 @@ def _seed_patients(clinic_id: int) -> list[Patient]:
 
 
 def _seed_appointments(
-    clinic_id: int, patients: list[Patient], today: date, tz: timezone
+    clinic_id: int,
+    patients: list[Patient],
+    today: date,
+    tz: timezone,
+    not_booked: set[int],
 ) -> list[Appointment]:
     appointments = []
+    bookable = [p for p in patients if p.id not in not_booked]
 
     for offset in DAY_RANGE:
         day = today + timedelta(days=offset)
@@ -122,9 +135,12 @@ def _seed_appointments(
                     ]
                 )
 
+            # Past visits can be anyone's; future ones skip the patients
+            # who are waiting for a call.
+            pool = patients if offset < 0 else bookable
             appointment = Appointment(
                 clinic_id=clinic_id,
-                patient_id=random.choice(patients).id,
+                patient_id=random.choice(pool).id,
                 scheduled_at=slot,
                 appointment_type=random.choice(list(AppointmentType)),
                 status=status,
@@ -138,38 +154,78 @@ def _seed_appointments(
 def _seed_follow_ups(
     clinic_id: int,
     patients: list[Patient],
+    to_call: list[Patient],
     appointments: list[Appointment],
     today: date,
+    tz: timezone,
+    user_id: int,
 ) -> None:
     completed_appointments = [
         a for a in appointments if a.status == AppointmentStatus.COMPLETED
     ]
 
     for offset in FOLLOW_UP_OFFSETS:
+        due = today + timedelta(days=offset)
+        patient = random.choice(to_call)
+        # Link to one of this patient's completed visits from before the
+        # due date, when there is one: a follow-up comes after its visit.
+        earlier_visits = [
+            a
+            for a in completed_appointments
+            if a.patient_id == patient.id and a.scheduled_at.date() < due
+        ]
         source = (
-            random.choice(completed_appointments)
-            if completed_appointments and random.random() < 0.5
+            random.choice(earlier_visits)
+            if earlier_visits and random.random() < 0.7
             else None
         )
-        patient_id = source.patient_id if source else random.choice(patients).id
-
         db.session.add(
             FollowUp(
                 clinic_id=clinic_id,
-                patient_id=patient_id,
+                patient_id=patient.id,
                 appointment_id=source.id if source else None,
-                follow_up_date=today + timedelta(days=offset),
+                follow_up_date=due,
+                reason=random.choice(_REASONS),
+                status=FollowUpStatus.UPCOMING,
+            )
+        )
+
+    # One follow-up whose patient already has a visit booked, so the demo
+    # shows the "booked" state: due two days ago, but in hand.
+    booked_patients = sorted(
+        {
+            a.patient_id
+            for a in appointments
+            if a.status in (AppointmentStatus.SCHEDULED, AppointmentStatus.CONFIRMED)
+        }
+    )
+    if booked_patients:
+        db.session.add(
+            FollowUp(
+                clinic_id=clinic_id,
+                patient_id=random.choice(booked_patients),
+                follow_up_date=today - timedelta(days=2),
                 reason=random.choice(_REASONS),
                 status=FollowUpStatus.UPCOMING,
             )
         )
     for _ in range(2):
+        due = today - timedelta(days=random.randint(10, 20))
+        # Completed on the due date or a day or two after, during
+        # clinic hours, by the demo user.
+        completed_at = datetime.combine(
+            due + timedelta(days=random.randint(0, 2)),
+            time(random.randint(9, 16), random.choice((0, 15, 30, 45))),
+            tzinfo=tz,
+        )
         db.session.add(
             FollowUp(
                 clinic_id=clinic_id,
                 patient_id=random.choice(patients).id,
-                follow_up_date=today - timedelta(days=random.randint(10, 20)),
+                follow_up_date=due,
                 reason=random.choice(_REASONS),
                 status=FollowUpStatus.COMPLETED,
+                completed_at=completed_at,
+                completed_by_user_id=user_id,
             )
         )

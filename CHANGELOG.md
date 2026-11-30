@@ -3,6 +3,80 @@
 Notable changes to ClinicFlow, newest first. Each entry says what changed,
 why, and anything that has to be done when deploying it.
 
+## 2026-11-30 — Follow-up and appointment logic
+
+### Fixed
+- **Booked patients were still listed as overdue.** A follow-up stayed
+  overdue (and in the dashboard's "Needs attention") even after the
+  patient had a visit booked, so staff were prompted to phone people who
+  were already coming in. Open follow-ups whose patient has a scheduled or
+  confirmed visit from the start of today now move to a new **Booked**
+  group with the visit's time ("Booked Dec 4, 2026, 3:30 PM"), and are
+  left out of overdue, due today, "Needs attention" and `overdue=true`.
+  If the visit is cancelled or missed, the follow-up is overdue again on
+  its own. Computed on read, not stored.
+- **"Rebook" on a no-show erased the no-show.** It moved the same
+  appointment back to "scheduled" at its old, past time, so the record of
+  the missed visit disappeared and a scheduled visit sat in the past. The
+  API no longer allows no-show → scheduled or confirmed (422, "Book a new
+  appointment to see them again"); no-show → completed is allowed instead,
+  to correct a no-show recorded by mistake. In the app, Rebook now opens a
+  new booking for the same patient and visit type.
+- **Searching 07… didn't find +254 7… numbers.** Patient search compares
+  phone digits only and treats a leading 0 and 254 as the same.
+
+### Added
+- **When and by whom a follow-up was completed.** New columns
+  `follow_ups.completed_at` and `completed_by_user_id`, set by Complete,
+  with a CHECK keeping `completed_at` in step with the status. "Recently
+  completed" is ordered by completion and shows "Completed Nov 28, 2026,
+  by Ada Mwangi".
+- **Call-back follow-up from a no-show.** "Add call-back follow-up" in a
+  no-show's menu creates a follow-up due today, linked to the missed visit,
+  with the reason filled in.
+- Booked state on the patient page's follow-ups as well.
+
+### Demo data
+- Five demo patients get no future bookings; the open follow-ups go to
+  them, so the demo's overdue and due-today lists are people who really
+  need a call. One follow-up goes to a patient who is booked, to show the
+  Booked group.
+- A seeded follow-up only links to a visit from before its due date.
+- Seeded completed follow-ups get a completion time and the demo user.
+
+### Checked, unchanged
+- `page=-1` (and any page below 1) is treated as page 1, and the response's
+  `meta.page` says so. Standard behaviour, now documented in the README.
+
+### Migration
+`d5a2e7c41f90` adds the two columns, backfills `completed_at` for existing
+completed follow-ups with `updated_at` (their last change, which for a
+completed follow-up is almost always the completion), then adds the CHECK.
+`completed_by` stays empty for those: it was never recorded. Tested up,
+down and up again on a database with 32 completed follow-ups;
+`flask db check` reports the models and migrations in step.
+
+### Verification
+- Backend: 206 tests pass (30 new, mostly in `tests/test_follow_up_logic.py`;
+  the old "no-show can be rebooked" test is replaced by one asserting the
+  no-show stays on record). The demo test passed 30 runs in a row.
+- Frontend: `tsc` and `eslint .` clean; production build passes.
+- Browser run on a production build: Booked section and badge, completion
+  date and staff name, dashboard count equal to overdue + due today, no-show
+  menu (no "scheduled" option), call-back follow-up linked to the missed
+  visit and then shown as Booked once rebooked, the no-show still a no-show
+  after rebooking, "0714 915" finding +254714915803; zero CSP violations
+  and zero page errors.
+
+### Deploying
+Render runs the migration on start (`flask db upgrade && gunicorn …`,
+confirmed on the live service). During the switch-over, while the old
+version still serves and the migration has already run, completing a
+follow-up through the old code would be refused by the new CHECK (it
+doesn't set `completed_at`). The window is under a minute; retrying
+after the deploy works. Until the API is live the frontend just shows no
+Booked group and "Was due" dates. No new environment variables.
+
 ## 2026-11-30 — Next.js security upgrade and dev-tools fix
 
 ### Security
