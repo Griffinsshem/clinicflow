@@ -11,12 +11,15 @@ import {
   minBookingValue,
   toLocalDateTimeValue,
 } from "@/lib/scheduling";
-import type { Appointment, Patient } from "@/types/api";
+import type { Appointment, AppointmentType, Patient } from "@/types/api";
 
 
 interface AppointmentFormProps {
   appointment?: Appointment;
-  patient?: Patient;
+  /** Fixes the patient; only the id and name are needed. */
+  patient?: Pick<Patient, "id" | "full_name">;
+  /** Pre-selected type for a new booking (e.g. rebooking a missed visit). */
+  defaultType?: AppointmentType;
   patients?: Patient[];
   onSaved: (appointment: Appointment) => void;
   onCancel: () => void;
@@ -44,6 +47,7 @@ function toIsoWithOffset(localValue: string): string {
 export function AppointmentForm({
   appointment,
   patient,
+  defaultType,
   patients,
   onSaved,
   onCancel,
@@ -168,7 +172,7 @@ export function AppointmentForm({
             {...props}
             name="appointment_type"
             disabled={locked}
-            defaultValue={appointment?.appointment_type ?? "consultation"}
+            defaultValue={appointment?.appointment_type ?? defaultType ?? "consultation"}
           >
             {APPOINTMENT_TYPES.map((type) => (
               <option key={type} value={type}>

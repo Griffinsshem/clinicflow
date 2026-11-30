@@ -2,9 +2,12 @@
 
 import { useState } from "react";
 
+import { AppointmentForm } from "@/components/appointments/AppointmentForm";
+import { FollowUpForm } from "@/components/follow-ups/FollowUpForm";
 import { ActionMenu, type ActionMenuItem } from "@/components/ui/ActionMenu";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { Modal } from "@/components/ui/Modal";
 import { ApiError, api } from "@/lib/client";
 import { formatDate, formatTime } from "@/lib/format";
 import { STATUS_ACTIONS, STATUS_DONE } from "@/lib/labels";
@@ -15,6 +18,10 @@ import type { Appointment, AppointmentStatus } from "@/types/api";
 /**
  * Where each status can go next. "primary" is the one-click button for
  * the expected next step; everything else lives in the "..." menu.
+ *
+ * A no-show has no status primary: it stays on record, and its row
+ * offers Rebook (a new appointment) and a call-back follow-up instead.
+ * "Mark completed" remains for a no-show recorded by mistake.
  */
 const TRANSITIONS: Record<
   AppointmentStatus,
@@ -30,7 +37,7 @@ const TRANSITIONS: Record<
   },
   completed: { primary: null, others: [] },
   cancelled: { primary: null, others: [] },
-  no_show: { primary: "scheduled", others: [] },
+  no_show: { primary: null, others: ["completed"] },
 };
 
 /** Asks first: a stray click shouldn't cancel someone's visit. */
@@ -49,6 +56,9 @@ export function StatusMenu({
   const toast = useToast();
   const [working, setWorking] = useState<AppointmentStatus | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [rebooking, setRebooking] = useState(false);
+  const [callingBack, setCallingBack] = useState(false);
+  const isNoShow = appointment.status === "no_show";
 
   // Completed and no-show mean the visit has happened, so they are not
   // offered for a future visit; the API would refuse them anyway.
@@ -90,6 +100,9 @@ export function StatusMenu({
   }
 
   const items: ActionMenuItem[] = [
+    ...(isNoShow
+      ? [{ label: "Add call-back follow-up", onSelect: () => setCallingBack(true) }]
+      : []),
     ...(onEdit ? [{ label: "Edit details", onSelect: onEdit }] : []),
     ...available
       .filter((status) => status !== primary)
@@ -102,13 +115,23 @@ export function StatusMenu({
       })),
   ];
 
-  if (!primary && items.length === 0) return null;
+  if (!primary && !isNoShow && items.length === 0) return null;
 
   const patientName = appointment.patient?.full_name ?? "this patient";
+  const patient = {
+    id: appointment.patient_id,
+    full_name: appointment.patient?.full_name ?? "Patient",
+  };
   const when = `${formatDate(appointment.scheduled_at)} at ${formatTime(appointment.scheduled_at)}`;
 
   return (
     <div className="flex items-center gap-1">
+      {isNoShow && (
+        <Button size="sm" disabled={working !== null} onClick={() => setRebooking(true)}>
+          Rebook
+        </Button>
+      )}
+
       {primary && (
         <Button
           size="sm"
@@ -138,6 +161,49 @@ export function StatusMenu({
         }}
         onCancel={() => setConfirming(false)}
       />
+
+      {isNoShow && (
+        <>
+          {/* A new appointment: the missed one stays on the record. */}
+          <Modal
+            open={rebooking}
+            onClose={() => setRebooking(false)}
+            title={`Rebook ${patientName}`}
+          >
+            {rebooking && (
+              <AppointmentForm
+                patient={patient}
+                defaultType={appointment.appointment_type}
+                onSaved={() => {
+                  setRebooking(false);
+                  toast("New appointment booked.");
+                  onChanged();
+                }}
+                onCancel={() => setRebooking(false)}
+              />
+            )}
+          </Modal>
+
+          <Modal
+            open={callingBack}
+            onClose={() => setCallingBack(false)}
+            title="Add call-back follow-up"
+          >
+            {callingBack && (
+              <FollowUpForm
+                patient={patient}
+                missedVisit={appointment}
+                onSaved={() => {
+                  setCallingBack(false);
+                  toast("Follow-up added.");
+                  onChanged();
+                }}
+                onCancel={() => setCallingBack(false)}
+              />
+            )}
+          </Modal>
+        </>
+      )}
     </div>
   );
 }

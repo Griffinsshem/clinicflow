@@ -14,7 +14,7 @@ import { Panel, PanelHeader } from "@/components/ui/Panel";
 import { EmptyState, ErrorState, SkeletonRows } from "@/components/ui/States";
 import { useApi } from "@/hooks/useApi";
 import { timezoneOffsetMinutes } from "@/lib/client";
-import { dueLabel, formatDate } from "@/lib/format";
+import { bookedLabel, dueLabel, formatDate } from "@/lib/format";
 import { useToast } from "@/providers/ToastProvider";
 import type { FollowUp, GroupedFollowUps, Patient } from "@/types/api";
 
@@ -106,6 +106,20 @@ export default function FollowUpsPage() {
             onChanged={refetch}
           />
 
+          {/* Patients who already have a visit booked: nobody needs to
+              call them. Hidden when empty, as there's nothing to do. */}
+          {data.booked.length > 0 && (
+            <Section
+              title="Booked"
+              description="These patients already have a visit booked. Complete the follow-up once they've been seen."
+              tone="accent"
+              followUps={data.booked}
+              emptyTitle=""
+              emptyDescription=""
+              onChanged={refetch}
+            />
+          )}
+
           {data.completed.length > 0 && (
             <Panel>
               <PanelHeader title="Recently completed" />
@@ -121,9 +135,18 @@ export default function FollowUpsPage() {
                       <PatientLink followUp={followUp} muted />
                       <p className="truncate text-sm text-ink-subtle">{followUp.reason}</p>
                     </div>
-                    {/* The completion date isn't recorded yet; show what is. */}
-                    <span className="shrink-0 text-sm text-ink-subtle tabular">
-                      Was due {formatDate(followUp.follow_up_date)}
+                    <span
+                      className="shrink-0 text-right text-sm text-ink-subtle tabular"
+                      title={`Was due ${formatDate(followUp.follow_up_date)}`}
+                    >
+                      {followUp.completed_at
+                        ? `Completed ${formatDate(followUp.completed_at)}`
+                        : `Was due ${formatDate(followUp.follow_up_date)}`}
+                      {followUp.completed_by && (
+                        <span className="block text-xs">
+                          by {followUp.completed_by.full_name}
+                        </span>
+                      )}
                     </span>
                   </li>
                 ))}
@@ -154,6 +177,7 @@ export default function FollowUpsPage() {
 
 function Section({
   title,
+  description,
   tone,
   followUps,
   emptyTitle,
@@ -161,7 +185,8 @@ function Section({
   onChanged,
 }: {
   title: string;
-  tone: "brick" | "ochre" | "neutral";
+  description?: string;
+  tone: "brick" | "ochre" | "neutral" | "accent";
   followUps: FollowUp[];
   emptyTitle: string;
   emptyDescription: string;
@@ -177,6 +202,11 @@ function Section({
           ) : undefined
         }
       />
+      {description && (
+        <p className="border-b border-hairline px-4 py-2 text-sm text-ink-muted">
+          {description}
+        </p>
+      )}
 
       {followUps.length === 0 ? (
         <EmptyState title={emptyTitle} description={emptyDescription} />
@@ -196,9 +226,15 @@ function Section({
 
               <div className="mt-2.5 flex items-center gap-2 pl-11 sm:mt-0 sm:pl-0">
                 <Badge tone={tone}>
-                  <span title={formatDate(followUp.follow_up_date)}>
-                    {dueLabel(followUp.follow_up_date)}
-                  </span>
+                  {followUp.booked_for ? (
+                    <span title={`Was due ${formatDate(followUp.follow_up_date)}`}>
+                      {bookedLabel(followUp.booked_for)}
+                    </span>
+                  ) : (
+                    <span title={formatDate(followUp.follow_up_date)}>
+                      {dueLabel(followUp.follow_up_date)}
+                    </span>
+                  )}
                 </Badge>
                 <FollowUpActions followUp={followUp} onChanged={onChanged} />
               </div>

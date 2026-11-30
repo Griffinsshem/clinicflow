@@ -32,7 +32,7 @@ export const STATUS_LABELS: Record<AppointmentStatus, string> = {
 
 /** What a button *does* when it moves an appointment to that status. */
 export const STATUS_ACTIONS: Record<AppointmentStatus, string> = {
-  scheduled: "Rebook",
+  scheduled: "Mark scheduled",
   confirmed: "Confirm",
   completed: "Mark completed",
   cancelled: "Cancel appointment",
@@ -41,7 +41,7 @@ export const STATUS_ACTIONS: Record<AppointmentStatus, string> = {
 
 /** Toast shown after the change. */
 export const STATUS_DONE: Record<AppointmentStatus, string> = {
-  scheduled: "Appointment rebooked.",
+  scheduled: "Marked scheduled.",
   confirmed: "Appointment confirmed.",
   completed: "Marked completed.",
   cancelled: "Appointment cancelled.",

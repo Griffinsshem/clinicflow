@@ -51,6 +51,11 @@ export function dueLabel(isoDate: string, today = new Date()): string {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
+/** "Booked Dec 6, 2:30 PM" style label for an upcoming visit. */
+export function bookedLabel(iso: string): string {
+  return `Booked ${formatDate(iso)}, ${formatTime(iso)}`;
+}
+
 /** Whole years since a YYYY-MM-DD date of birth. */
 export function ageFrom(isoDate: string, today = new Date()): number {
   const [year, month, day] = isoDate.split("-").map(Number);
