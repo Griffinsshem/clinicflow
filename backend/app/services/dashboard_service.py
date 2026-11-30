@@ -1,6 +1,6 @@
 from datetime import date, datetime, time, timedelta, timezone
 
-from sqlalchemy import Select, and_, func, select
+from sqlalchemy import Select, and_, func, not_, select
 from sqlalchemy.orm import selectinload
 
 from app.extensions import db
@@ -8,6 +8,7 @@ from app.models.appointment import Appointment
 from app.models.enums import AppointmentStatus, FollowUpStatus
 from app.models.follow_up import FollowUp
 from app.models.patient import Patient
+from app.services.follow_up_service import has_booked_visit, serialize
 from app.utils.scoping import current_clinic_id, scoped_query
 
 MAX_SCHEDULE_ROWS = 50
@@ -57,6 +58,8 @@ def build_dashboard(today: date, offset_minutes: int) -> dict:
             and_(
                 FollowUp.status == FollowUpStatus.UPCOMING,
                 FollowUp.follow_up_date < today,
+                # Patients with a visit booked are in hand, not waiting.
+                not_(has_booked_visit(day_start)),
             )
         )
     )
@@ -66,6 +69,7 @@ def build_dashboard(today: date, offset_minutes: int) -> dict:
             and_(
                 FollowUp.status == FollowUpStatus.UPCOMING,
                 FollowUp.follow_up_date == today,
+                not_(has_booked_visit(day_start)),
             )
         )
     )
@@ -81,7 +85,7 @@ def build_dashboard(today: date, offset_minutes: int) -> dict:
         },
         "today_schedule": _todays_schedule(day_start, day_end),
         "weekly_activity": _weekly_activity(today, offset_minutes),
-        "attention_follow_ups": _attention_follow_ups(today),
+        "attention_follow_ups": _attention_follow_ups(today, day_start),
     }
 
 
@@ -146,7 +150,7 @@ def _weekly_activity(today: date, offset_minutes: int) -> list[dict]:
     ]
 
 
-def _attention_follow_ups(today: date) -> list[dict]:
+def _attention_follow_ups(today: date, day_start: datetime) -> list[dict]:
     
     stmt = (
         scoped_query(FollowUp)
@@ -154,10 +158,11 @@ def _attention_follow_ups(today: date) -> list[dict]:
             and_(
                 FollowUp.status == FollowUpStatus.UPCOMING,
                 FollowUp.follow_up_date <= today,
+                not_(has_booked_visit(day_start)),
             )
         )
         .options(selectinload(FollowUp.patient))
         .order_by(FollowUp.follow_up_date)
         .limit(10)
     )
-    return [f.to_dict(today, include_patient=True) for f in db.session.scalars(stmt).all()]
+    return serialize(list(db.session.scalars(stmt).all()), today, day_start)

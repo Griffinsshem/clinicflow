@@ -1,7 +1,7 @@
 from flask import Blueprint, request
 
 from app.services import dashboard_service
-from app.utils.dates import MAX_OFFSET_MINUTES, clinic_today
+from app.utils.dates import clinic_today, parse_offset
 from app.utils.decorators import auth_required
 from app.utils.responses import success_response
 
@@ -9,11 +9,7 @@ bp = Blueprint("dashboard", __name__)
 
 
 def _offset_minutes() -> int:
-    try:
-        offset = int(request.args.get("tz_offset", 0))
-    except (TypeError, ValueError):
-        return 0
-    return offset if abs(offset) <= MAX_OFFSET_MINUTES else 0
+    return parse_offset(request.args.get("tz_offset"))
 
 
 @bp.get("/dashboard")

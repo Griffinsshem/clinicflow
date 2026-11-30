@@ -8,7 +8,7 @@ from app.schemas.follow_up import (
     FollowUpUpdateSchema,
 )
 from app.services import follow_up_service
-from app.utils.dates import clinic_today
+from app.utils.dates import clinic_day_start, clinic_today
 from app.utils.decorators import auth_required
 from app.utils.errors import ApiError
 from app.utils.pagination import parse_pagination
@@ -21,19 +21,30 @@ def _today():
     return clinic_today(request.args.get("tz_offset"))
 
 
+def _since():
+    """Start of the clinic's today: booked visits count from here."""
+    return clinic_day_start(request.args.get("tz_offset"))
+
+
+def _one(follow_up) -> dict:
+    return follow_up_service.serialize([follow_up], _today(), _since())[0]
+
+
 @bp.get("/follow-ups")
 @auth_required
 def list_follow_ups():
     today = _today()
 
     if request.args.get("grouped", "").lower() in {"1", "true", "yes"}:
-        return success_response(data=follow_up_service.list_grouped(today))
+        return success_response(data=follow_up_service.list_grouped(today, _since()))
 
     page, limit = parse_pagination(request.args)
     filters = parse_follow_up_filters(request.args)
-    follow_ups, meta = follow_up_service.list_follow_ups(filters, today, page, limit)
+    follow_ups, meta = follow_up_service.list_follow_ups(
+        filters, today, _since(), page, limit
+    )
     return success_response(
-        data=[f.to_dict(today, include_patient=True) for f in follow_ups], meta=meta
+        data=follow_up_service.serialize(follow_ups, today, _since()), meta=meta
     )
 
 
@@ -43,7 +54,7 @@ def create_follow_up():
     data = parse_request(FollowUpCreateSchema, request.get_json(silent=True))
     follow_up = follow_up_service.create_follow_up(data.model_dump())
     return success_response(
-        data=follow_up.to_dict(_today(), include_patient=True),
+        data=_one(follow_up),
         message="Follow-up created.",
         status_code=201,
     )
@@ -59,7 +70,7 @@ def update_follow_up(follow_up_id: int):
 
     follow_up = follow_up_service.update_follow_up(follow_up_id, changes)
     return success_response(
-        data=follow_up.to_dict(_today(), include_patient=True),
+        data=_one(follow_up),
         message="Follow-up updated.",
     )
 
@@ -81,7 +92,7 @@ def complete_follow_up(follow_up_id: int):
 
     return success_response(
         data={
-            "follow_up": follow_up.to_dict(_today(), include_patient=True),
+            "follow_up": _one(follow_up),
             "appointment": appointment.to_dict() if appointment else None,
         },
         message=(
@@ -96,5 +107,5 @@ def complete_follow_up(follow_up_id: int):
 @auth_required
 def list_patient_follow_ups(patient_id: int):
     return success_response(
-        data=follow_up_service.list_for_patient(patient_id, _today())
+        data=follow_up_service.list_for_patient(patient_id, _today(), _since())
     )
