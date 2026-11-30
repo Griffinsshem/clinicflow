@@ -147,7 +147,7 @@ class TestAppointmentValidation:
 class TestStatusTransitions:
     @pytest.mark.parametrize(
         "first,second",
-        [("confirmed", "completed"), ("scheduled", "cancelled"), ("no_show", "scheduled")],
+        [("confirmed", "completed"), ("scheduled", "cancelled"), ("no_show", "completed")],
     )
     def test_allows_legal_transitions(
         self, client, register_clinic, make_patient, make_appointment, first, second

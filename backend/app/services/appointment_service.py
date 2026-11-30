@@ -26,7 +26,11 @@ ALLOWED_TRANSITIONS: dict[AppointmentStatus, set[AppointmentStatus]] = {
     },
     AppointmentStatus.COMPLETED: set(),
     AppointmentStatus.CANCELLED: set(),
-    AppointmentStatus.NO_SHOW: {AppointmentStatus.SCHEDULED},  # rebooking
+    # A no-show is a recorded outcome: the patient missed that visit.
+    # Rebooking creates a new appointment so the miss stays on record.
+    # The one way out is a correction: the patient turned up late after
+    # all and was seen.
+    AppointmentStatus.NO_SHOW: {AppointmentStatus.COMPLETED},
 }
 
 
@@ -83,6 +87,15 @@ def update_appointment(appointment_id: int, changes: dict) -> Appointment:
     status_changing = new_status is not None and new_status != appointment.status
     if status_changing:
         allowed = ALLOWED_TRANSITIONS[appointment.status]
+        if (
+            appointment.status == AppointmentStatus.NO_SHOW
+            and new_status in (AppointmentStatus.SCHEDULED, AppointmentStatus.CONFIRMED)
+        ):
+            message = (
+                "A missed visit stays on the patient's record. "
+                "Book a new appointment to see them again."
+            )
+            raise ApiError(message, 422, {"status": message})
         if new_status not in allowed:
             raise ApiError(
                 f"An appointment that is {appointment.status.value} "

@@ -129,19 +129,39 @@ class TestLockedAppointments:
 
         assert response.status_code == 200, response.get_json()
 
-    def test_no_show_can_be_rebooked_with_a_new_time(
+    @pytest.mark.parametrize("attempted", ["scheduled", "confirmed"])
+    def test_no_show_is_not_turned_back_into_a_booking(
+        self, client, clinic, make_appointment, attempted
+    ):
+        # Rebooking used to move the missed appointment to a new time,
+        # erasing the fact that the patient didn't come.
+        appointment = make_appointment(
+            clinic["session"], clinic["patient"]["id"], _at(days=-1), status="no_show"
+        )
+
+        response = _patch_appointment(
+            client, clinic, appointment["id"], status=attempted, scheduled_at=_at(days=7)
+        )
+
+        assert response.status_code == 422
+        assert "Book a new appointment" in response.get_json()["message"]
+        after = client.get(
+            f"/api/v1/appointments/{appointment['id']}", headers=clinic["headers"]
+        ).get_json()["data"]
+        assert after["status"] == "no_show"
+        assert after["scheduled_at"] == appointment["scheduled_at"]
+
+    def test_mistaken_no_show_can_be_corrected_to_completed(
         self, client, clinic, make_appointment
     ):
         appointment = make_appointment(
             clinic["session"], clinic["patient"]["id"], _at(days=-1), status="no_show"
         )
 
-        response = _patch_appointment(
-            client, clinic, appointment["id"], status="scheduled", scheduled_at=_at(days=7)
-        )
+        response = _patch_appointment(client, clinic, appointment["id"], status="completed")
 
         assert response.status_code == 200, response.get_json()
-        assert response.get_json()["data"]["status"] == "scheduled"
+        assert response.get_json()["data"]["status"] == "completed"
 
 
 # --- Rule 2: follow-up status changes only through Complete

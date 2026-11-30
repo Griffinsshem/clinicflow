@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timezone
 
 from sqlalchemy import Select, and_, func, or_, select
@@ -10,18 +11,54 @@ from app.utils.pagination import escape_like, paginate
 from app.utils.scoping import current_clinic_id, get_scoped_or_404, scoped_query
 
 
+# Kenyan numbers are written both ways: 0712 345 678 and +254 712 345 678.
+COUNTRY_CODE = "254"
+# A search needs this many digits before it is also tried as a phone
+# number, so typing a short number doesn't match half the clinic.
+MIN_PHONE_SEARCH_DIGITS = 3
+
+
+def phone_search_variants(term: str) -> list[str]:
+    """
+    Digit strings to look for in phone numbers, for a search term that
+    looks like (part of) a phone number. Empty for anything else.
+
+    Spaces, dashes, brackets and "+" are ignored, and a leading 0 and the
+    254 country code are treated as the same: "0712" also finds "+254712…"
+    and "254712" also finds "0712…".
+    """
+    if not re.fullmatch(r"[\d\s()+.-]+", term):
+        return []
+    digits = re.sub(r"\D", "", term)
+    if len(digits) < MIN_PHONE_SEARCH_DIGITS:
+        return []
+
+    variants = [digits]
+    if digits.startswith("0"):
+        variants.append(COUNTRY_CODE + digits[1:])
+    elif digits.startswith(COUNTRY_CODE):
+        variants.append("0" + digits[len(COUNTRY_CODE):])
+    return variants
+
+
 def _apply_search(stmt: Select, search: str | None) -> Select:
     if not search or not search.strip():
         return stmt
 
-    pattern = f"%{escape_like(search.strip())}%"
-    return stmt.where(
-        or_(
-            Patient.full_name.ilike(pattern, escape="\\"),
-            Patient.phone.ilike(pattern, escape="\\"),
-            Patient.email.ilike(pattern, escape="\\"),
-        )
-    )
+    term = search.strip()
+    pattern = f"%{escape_like(term)}%"
+    conditions = [
+        Patient.full_name.ilike(pattern, escape="\\"),
+        Patient.phone.ilike(pattern, escape="\\"),
+        Patient.email.ilike(pattern, escape="\\"),
+    ]
+
+    # Phone numbers are stored as typed, so compare digits only.
+    phone_digits = func.regexp_replace(Patient.phone, r"\D", "", "g")
+    conditions += [
+        phone_digits.like(f"%{variant}%") for variant in phone_search_variants(term)
+    ]
+    return stmt.where(or_(*conditions))
 
 
 def list_patients(search: str | None, page: int, limit: int) -> tuple[list[Patient], dict]:
