@@ -240,3 +240,45 @@ class TestAppointmentFilters:
         )
         assert response.status_code == 422
         assert "status" in response.get_json()["errors"]
+
+
+class TestListOrder:
+    """
+    The appointments page asks for "from today" by default and shows 20
+    per page. Page 1 must be what's coming up next, not the furthest-away
+    visits.
+    """
+
+    def _list(self, client, session, **params):
+        return client.get(
+            "/api/v1/appointments", headers=session["headers"], query_string=params
+        ).get_json()
+
+    def test_from_a_start_date_soonest_comes_first(
+        self, client, register_clinic, make_patient, make_appointment
+    ):
+        session = register_clinic()
+        patients = [make_patient(session, full_name=f"Patient {n}") for n in range(25)]
+        for n, patient in enumerate(patients):
+            make_appointment(session, patient["id"], _days_ahead(n + 1))
+
+        body = self._list(client, session, date_from=_days_ahead(0), limit=20, page=1)
+        assert "data" in body, body
+        times = [a["scheduled_at"] for a in body["data"]]
+
+        assert times == sorted(times)
+        assert body["data"][0]["patient_id"] == patients[0]["id"]
+        assert body["meta"]["total"] == 25
+
+    def test_without_a_start_date_newest_comes_first(
+        self, client, register_clinic, make_patient, make_appointment
+    ):
+        session = register_clinic()
+        patient_a = make_patient(session, full_name="Patient A")
+        patient_b = make_patient(session, full_name="Patient B")
+        make_appointment(session, patient_a["id"], _days_ahead(5))
+        make_appointment(session, patient_b["id"], _days_ahead(30))
+
+        times = [a["scheduled_at"] for a in self._list(client, session)["data"]]
+
+        assert times == sorted(times, reverse=True)
