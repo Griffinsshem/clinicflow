@@ -65,7 +65,15 @@ export function buildContentSecurityPolicy({
     // <style> elements need the nonce. Inline style *attributes* are
     // allowed: the dashboard chart sizes its bars with them, and an
     // attribute can't run code.
-    `style-src 'self' 'nonce-${nonce}'`,
+    //
+    // Development only: Next.js's dev tools inject <style> elements
+    // without the nonce, and when they're blocked the dev-tools button
+    // renders unstyled over the top-left of the page. Browsers ignore
+    // 'unsafe-inline' whenever a nonce is listed, so dev drops the nonce
+    // here instead of adding to it. Production keeps the nonce.
+    isDev
+      ? "style-src 'self' 'unsafe-inline'"
+      : `style-src 'self' 'nonce-${nonce}'`,
     "style-src-attr 'unsafe-inline'",
     "img-src 'self' blob: data:",
     // next/font serves the fonts from this origin.
