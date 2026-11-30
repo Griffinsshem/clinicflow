@@ -141,6 +141,8 @@ The cost: a nonce must be added while the page renders, so every page is now ren
 
 One allowance: inline style *attributes* (`style-src-attr 'unsafe-inline'`), because the dashboard chart sizes its bars with them. A style attribute cannot run code. `<style>` elements still need the nonce.
 
+In development only (`npm run dev`), `<style>` elements are allowed without the nonce. Next.js's dev tools inject styles that don't carry it, and when those are blocked the dev-tools button renders unstyled over the top-left of every page. Browsers ignore `'unsafe-inline'` whenever a nonce is listed, so the dev policy drops the nonce rather than adding to it, which is the pattern Next.js's own CSP guide uses. Production builds keep the nonce; the header check script below confirms it.
+
 Alongside the CSP, every response carries `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin` (other sites never see a path like `/patients/42`), a `Permissions-Policy` that denies camera, microphone, location and similar features, and `Cross-Origin-Opener-Policy: same-origin`. `/api/*` responses are `Cache-Control: no-store`.
 
 The Flask API adds its own on every response, errors included: `Cache-Control: no-store` (patient data is never kept by a browser, proxy or CDN), `nosniff`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`. See [`frontend/lib/security-headers.ts`](frontend/lib/security-headers.ts) and [`backend/app/utils/security_headers.py`](backend/app/utils/security_headers.py).

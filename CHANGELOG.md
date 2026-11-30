@@ -3,6 +3,45 @@
 Notable changes to ClinicFlow, newest first. Each entry says what changed,
 why, and anything that has to be done when deploying it.
 
+## 2026-11-30 — Next.js security upgrade and dev-tools fix
+
+### Security
+- **Next.js 16.3.4 → 16.4.6** (and `eslint-config-next` to match). 16.3.4
+  was inside the range of several published advisories, three of them
+  rated critical (remote code execution through the image optimizer with
+  SVGs, through `next/og` images, and through `use cache` functions).
+  ClinicFlow uses none of those features, so the practical exposure was
+  low, but the upgrade is a minor release within 16 and closes them all.
+- `npm audit fix` (no `--force`) for the remaining transitive advisories
+  in `sharp`, `source-map-js`, `zod`, `brace-expansion` and `minimatch`.
+  `npm audit` now reports 0 vulnerabilities.
+
+### Fixed
+- **A blank box covered the logo in local development.** The CSP blocked
+  the `<style>` elements that Next.js's dev tools inject without a nonce,
+  so the dev-tools button (normally a small "N" badge, bottom left)
+  rendered unstyled at the top left of every page. In development only,
+  `style-src` now allows inline styles (`lib/security-headers.ts`).
+  Browsers ignore `'unsafe-inline'` when a nonce is present, so the dev
+  policy drops the nonce instead. Production is unchanged and still
+  requires the nonce. Earlier checks all used production builds, which
+  is why this wasn't caught.
+- `frontend/AGENTS.md` heading level, rewritten by Next.js 16.4's dev
+  server; committed so `npm run dev` leaves the working tree clean.
+
+### Verification
+- Dev server: the logo is visible, the dev badge sits bottom left, and
+  there are zero CSP violations (there were dozens).
+- Production build on 16.4.6: `tsc` and `eslint .` clean; the full browser
+  run (demo banner, patient columns, cancel confirmation, appointment
+  edit, follow-up add / edit / remove, "Leave demo") passes with zero CSP
+  violations and zero page errors; `check-security-headers.mjs` passes,
+  and `style-src` still carries the per-request nonce.
+
+### Deploying
+Frontend only. No backend change, no migrations, no new environment
+variables.
+
 ## 2026-11-29 — Frontend and UX fixes from the demo review
 
 ### Fixed
