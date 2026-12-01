@@ -60,9 +60,10 @@ export default function PrivacyPage() {
           <p>
             &ldquo;Explore the demo&rdquo; creates a new clinic with fictional
             patients that only your browser can open. Once you sign out or
-            your sign-in expires, nobody can open it again, including you.
-            Demo clinics are not yet deleted automatically, so their data
-            stays in the database until removed by hand.
+            your sign-in expires (after an hour), nobody can open it again,
+            including you. An hour after that, it is deleted with everything
+            in it: whenever someone starts a new demo, any demo clinic more
+            than two hours old is removed.
           </p>
         </section>
 
