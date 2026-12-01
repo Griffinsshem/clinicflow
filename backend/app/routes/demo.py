@@ -1,7 +1,11 @@
 from flask import Blueprint, current_app, request
 
-from app.extensions import limiter
-from app.services.demo_service import create_demo_clinic
+from app.extensions import db, limiter
+from app.services.demo_service import (
+    CLEANUP_BATCH_ON_CREATE,
+    create_demo_clinic,
+    delete_expired_demo_clinics,
+)
 from app.utils.dates import MAX_OFFSET_MINUTES
 from app.utils.errors import ApiError
 from app.utils.responses import success_response
@@ -15,6 +19,21 @@ def _offset_minutes() -> int:
     except (TypeError, ValueError):
         return 0
     return offset if abs(offset) <= MAX_OFFSET_MINUTES else 0
+
+
+def _tidy_up_old_demos() -> None:
+    """
+    Delete a batch of expired demo clinics. Housekeeping only: it never
+    stops the visitor's demo, which is already committed.
+    """
+    try:
+        deleted = delete_expired_demo_clinics(limit=CLEANUP_BATCH_ON_CREATE)
+    except Exception:  # noqa: BLE001 - logged; the demo itself succeeded
+        db.session.rollback()
+        current_app.logger.exception("Demo clean-up failed")
+        return
+    if deleted:
+        current_app.logger.info("Deleted %s expired demo clinic(s)", deleted)
 
 
 @bp.post("/demo")
@@ -33,6 +52,7 @@ def create_demo():
     )
 
     current_app.logger.info("Demo clinic created: clinic_id=%s", clinic.id)
+    _tidy_up_old_demos()
 
     return success_response(
         data={
