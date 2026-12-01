@@ -58,9 +58,19 @@ def _apply_filters(stmt: Select, filters: dict) -> Select:
 
 
 def list_appointments(filters: dict, page: int, limit: int):
+    """
+    With a start date (the appointments page defaults to "from today"),
+    soonest first, so page 1 is what's coming up next. Without one, it's
+    a history view: newest first.
+    """
     stmt = _apply_filters(scoped_query(Appointment), filters)
+    order = (
+        Appointment.scheduled_at.asc()
+        if filters.get("date_from")
+        else Appointment.scheduled_at.desc()
+    )
     stmt = stmt.options(selectinload(Appointment.patient)).order_by(
-        Appointment.scheduled_at.desc()
+        order, Appointment.id
     )
     return paginate(stmt, page, limit)
 

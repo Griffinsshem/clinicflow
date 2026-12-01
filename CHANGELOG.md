@@ -3,6 +3,66 @@
 Notable changes to ClinicFlow, newest first. Each entry says what changed,
 why, and anything that has to be done when deploying it.
 
+## 2026-11-30 — Realistic demo data
+
+### Changed
+- **The demo clinic was rewritten** (`backend/app/services/demo_service.py`)
+  to read like a real small clinic in Kenya, whatever day or time it is
+  opened. It fixes every seed-data item from the second demo review:
+  - First names now match the recorded gender (before, they were picked
+    separately) and no full name repeats.
+  - Children share a parent's surname and phone number and have no email.
+    The parent is 28–44. Before, children had their own phone numbers.
+  - About 60% of adults have an `example.com` email (before, none did).
+    A quarter of phone numbers are stored in local format ("0712 345 678")
+    and some are in the 011… range, all valid Kenyan mobile numbers.
+  - Opening hours: Monday to Saturday (Saturday 8:00–11:30), closed on
+    Sundays. Before, visits fell on any day. Today is always open, so the
+    dashboard never shows "Today 0".
+  - One booking per time slot, and a patient comes at most once a day.
+    Before, the same patient could be double-booked.
+  - Every patient has been seen at least once. Before, some patients had
+    no visits at all.
+  - Statuses follow the clock: earlier today is completed, later today is
+    booked.
+  - Two recent no-shows, one with a call-back follow-up already, plus
+    cancellations in the past and ahead. Before, there were zero or one.
+  - Reception notes on about 40% of visits ("Reminder SMS sent", "Paid by
+    M-Pesa"), and always on no-shows and cancellations. Never clinical.
+  - Follow-ups: never two open ones for one patient on one day, and every
+    linked visit comes before its follow-up's due date.
+- **Landing page preview** shows the demo's real numbers: 24 patients,
+  4 today, 32 upcoming, 5 needing attention (was 142, 8, 31, 5). They are
+  fixed by construction (`DEMO_METRICS`), and a test checks them against
+  the dashboard.
+
+### Fixed
+- **The appointments page opened on the furthest-away visits.** The API
+  listed appointments newest first, 20 per page, and the page reversed
+  each page. So on "From today", page 1 started about a week out and
+  today's visits were on the last page. The old demo had too few bookings
+  to show this. With a start date the API now lists soonest first, and the
+  page keeps the API's order. Without a start date (a history view) it's
+  still newest first.
+
+### Verification
+- Backend: 274 tests pass (68 new). `tests/test_demo_data.py` checks each
+  rule for every day of a week, at 07:00, 12:15 and 20:00, in three time
+  zones (63 combinations), and the dashboard and follow-up counts against
+  the landing preview. The rule checks passed 14 repeated runs. 2,646
+  demos were generated in six time zones at seven times of day without
+  an error (one rare failure found on the way and fixed: too few adults of
+  parent age).
+- Frontend: `tsc` and `eslint .` clean; production build passes.
+- Browser, production build: dashboard 24 / 4 / 32 / 5 with the call-back
+  in "Needs attention"; follow-ups 3 overdue, 2 due today, 4 upcoming,
+  1 booked, 3 completed; appointments page 1 starts at Today and page 2
+  continues; zero CSP violations and zero page errors.
+
+### Deploying
+No migration, no new environment variables. New demos use the new data;
+existing demo clinics are untouched.
+
 ## 2026-11-30 — Follow-up and appointment logic
 
 ### Fixed

@@ -101,12 +101,11 @@ function AppointmentsView() {
 
   const patientsState = useApi<Patient[]>("/patients?limit=100");
 
+  // Shown in the order the API sends: soonest first from a start date
+  // (the default, from today), newest first without one. Reversing a
+  // page here used to put the furthest-away visits on page 1.
   const groups = useMemo(
-    () =>
-      groupByDay(
-        [...(data ?? [])].reverse(),
-        (appointment) => appointment.scheduled_at,
-      ),
+    () => groupByDay(data ?? [], (appointment) => appointment.scheduled_at),
     [data],
   );
 

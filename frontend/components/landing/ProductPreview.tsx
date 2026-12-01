@@ -4,22 +4,27 @@ import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
 
 
+// The same numbers every demo clinic shows on its dashboard: they are
+// fixed by the demo generator (DEMO_METRICS in
+// backend/app/services/demo_service.py) and a backend test checks them
+// (tests/test_demo_data.py). Change all three together. The names below
+// come from the generator's name lists; who is due when varies per demo.
 const METRICS = [
-  { label: "Patients", value: "142", icon: Users },
-  { label: "Today", value: "8", icon: CalendarDays },
-  { label: "Upcoming", value: "31", icon: CalendarClock },
+  { label: "Patients", value: "24", icon: Users },
+  { label: "Today", value: "4", icon: CalendarDays },
+  { label: "Upcoming", value: "32", icon: CalendarClock },
   { label: "Needs attention", value: "5", icon: AlertCircle, urgent: true },
 ] as const;
 
 const SCHEDULE = [
-  { time: "9:00 AM", name: "Mercy Wambui", type: "Check-up", status: "Confirmed" },
+  { time: "9:00 AM", name: "Mercy Kariuki", type: "Check-up", status: "Confirmed" },
   { time: "10:30 AM", name: "Joseph Otieno", type: "Consultation", status: "Confirmed" },
-  { time: "1:00 PM", name: "Grace Akinyi", type: "Follow-up", status: "Scheduled" },
+  { time: "1:00 PM", name: "Grace Onyango", type: "Follow-up", status: "Scheduled" },
 ] as const;
 
 const ATTENTION = [
   { name: "Esther Odhiambo", reason: "Check on medication side effects", when: "9 days ago", overdue: true },
-  { name: "Naomi Kamau", reason: "Repeat prescription review", when: "5 days ago", overdue: true },
+  { name: "Peter Kamau", reason: "Repeat prescription review", when: "5 days ago", overdue: true },
   { name: "Faith Njoroge", reason: "Check wound healing", when: "Due today", overdue: false },
 ] as const;
 
