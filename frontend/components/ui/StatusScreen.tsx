@@ -72,18 +72,32 @@ const LINK_VARIANTS = {
     "border border-line bg-surface text-ink hover:border-ink-subtle hover:bg-ground",
 } as const;
 
-/** A navigation link styled to match <Button>. */
+/**
+ * A navigation link styled to match <Button>. `reload` makes it a plain
+ * link, so the browser loads the page afresh from the server (used for
+ * "Try again" when the server couldn't be reached).
+ */
 export function ButtonLink({
   href,
   variant = "secondary",
+  reload = false,
   children,
 }: {
   href: string;
   variant?: keyof typeof LINK_VARIANTS;
+  reload?: boolean;
   children: React.ReactNode;
 }) {
+  const className = cx(LINK_BASE, LINK_VARIANTS[variant]);
+  if (reload) {
+    return (
+      <a href={href} className={className}>
+        {children}
+      </a>
+    );
+  }
   return (
-    <Link href={href} className={cx(LINK_BASE, LINK_VARIANTS[variant])}>
+    <Link href={href} className={className}>
       {children}
     </Link>
   );

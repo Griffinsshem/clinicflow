@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { callBackend } from "@/lib/backend";
 import { clientIp } from "@/lib/client-ip";
 import { MUTATING_METHODS, isCrossSiteMutation } from "@/lib/origin";
-import { clearSessionCookie, getSessionToken } from "@/lib/session";
+import { endDeadSession, getSessionToken } from "@/lib/session";
 
 async function handle(
   request: Request,
@@ -45,7 +45,7 @@ async function handle(
   const response = NextResponse.json(result.body, { status: result.status });
 
   if (result.status === 401) {
-    await clearSessionCookie();
+    await endDeadSession();
   }
 
   return response;

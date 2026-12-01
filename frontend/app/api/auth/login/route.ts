@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { callBackend } from "@/lib/backend";
 import { clientIp } from "@/lib/client-ip";
-import { setSessionCookie } from "@/lib/session";
+import { SESSION_ENDED_NOTICE, setSessionCookie } from "@/lib/session";
 import type { AuthPayload } from "@/types/api";
 
 export async function POST(request: Request) {
@@ -21,8 +21,10 @@ export async function POST(request: Request) {
 
   await setSessionCookie(body.data.access_token, body.data.expires_in);
 
-  return NextResponse.json({
+  const response = NextResponse.json({
     success: true,
     data: { user: body.data.user },
   });
+  response.cookies.delete({ name: SESSION_ENDED_NOTICE.name, path: SESSION_ENDED_NOTICE.path });
+  return response;
 }
