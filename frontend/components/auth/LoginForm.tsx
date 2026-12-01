@@ -6,6 +6,7 @@ import { useActionState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
+import { safeNextPath } from "@/lib/safe-redirect";
 
 
 interface FormState {
@@ -15,14 +16,11 @@ interface FormState {
 
 const EMPTY: FormState = { errors: {} };
 
-export function LoginForm() {
+export function LoginForm({ sessionEnded = false }: { sessionEnded?: boolean }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextParam = searchParams.get("next");
-  const destination =
-    nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//")
-      ? nextParam
-      : "/dashboard";
+  // Only ever a page on this site: see lib/safe-redirect.ts.
+  const destination = safeNextPath(searchParams.get("next"));
 
   const [state, formAction, pending] = useActionState(
     async (_previous: FormState, formData: FormData): Promise<FormState> => {
@@ -53,6 +51,14 @@ export function LoginForm() {
 
   return (
     <form action={formAction} className="space-y-4">
+      {sessionEnded && !state.message && (
+        <div
+          role="status"
+          className="rounded-md border border-ochre/25 bg-ochre-soft px-3 py-2 text-sm text-ink"
+        >
+          Your session has ended. Sign in again to carry on where you were.
+        </div>
+      )}
       {state.message && (
         <div
           role="alert"
