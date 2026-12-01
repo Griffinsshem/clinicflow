@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 
 import { ApiError, api } from "@/lib/client";
 import type { PaginationMeta } from "@/types/api";
@@ -26,7 +25,6 @@ interface Loaded<T> {
  * stays visible while a refetch is in flight.
  */
 export function useApi<T>(path: string | null) {
-  const router = useRouter();
   const [version, setVersion] = useState(0);
   const [loaded, setLoaded] = useState<Loaded<T> | null>(null);
 
@@ -45,7 +43,15 @@ export function useApi<T>(path: string | null) {
       .catch((error: unknown) => {
         if (!current) return;
         if (error instanceof ApiError && error.status === 401) {
-          router.replace("/login");
+          // The session has ended. A full navigation (not the client
+          // router) to the route that removes the dead cookie, then on to
+          // sign-in, returning here afterwards.
+          const here = `${window.location.pathname}${window.location.search}`;
+          // A route handler, not a page: it needs a real browser request.
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+          window.location.assign(
+            `/api/auth/session-ended?next=${encodeURIComponent(here)}`,
+          );
           return;
         }
         setLoaded({
@@ -61,7 +67,7 @@ export function useApi<T>(path: string | null) {
     return () => {
       current = false;
     };
-  }, [path, key, router]);
+  }, [path, key]);
 
   const refetch = useCallback(() => setVersion((v) => v + 1), []);
 

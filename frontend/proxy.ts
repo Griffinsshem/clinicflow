@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { isCrossSiteMutation } from "@/lib/origin";
+import { CURRENT_PATH_HEADER, loginUrlFor, safeNextPath } from "@/lib/safe-redirect";
 import { buildContentSecurityPolicy, createNonce } from "@/lib/security-headers";
 
 
@@ -35,6 +36,12 @@ function renderWithCsp(request: NextRequest): NextResponse {
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
+  // The page being rendered, for the app layout (layouts don't receive
+  // the pathname). Always overwritten here, so a client can't supply it.
+  requestHeaders.set(
+    CURRENT_PATH_HEADER,
+    `${request.nextUrl.pathname}${request.nextUrl.search}`,
+  );
   requestHeaders.set("Content-Security-Policy", policy);
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
@@ -62,8 +69,12 @@ export function proxy(request: NextRequest) {
   const isAuthRoute = AUTH_ROUTES.some((route) => pathname.startsWith(route));
 
   if (isAuthRoute) {
+    // Already signed in: carry on to where they were going. (If the
+    // cookie is dead, the app layout sends them through
+    // /api/auth/session-ended, which removes it, so this can't loop.)
     if (hasSession) {
-      return NextResponse.redirect(new URL("/dashboard", request.url));
+      const next = safeNextPath(request.nextUrl.searchParams.get("next"));
+      return NextResponse.redirect(new URL(next, request.url));
     }
     return renderWithCsp(request);
   }
@@ -73,12 +84,10 @@ export function proxy(request: NextRequest) {
   }
 
   if (!hasSession) {
-    const loginUrl = new URL("/login", request.url);
-
-    if (pathname !== "/dashboard") {
-      loginUrl.searchParams.set("next", pathname);
-    }
-    return NextResponse.redirect(loginUrl);
+    // Come back to the same page, filters included, after signing in.
+    return NextResponse.redirect(
+      new URL(loginUrlFor(`${pathname}${request.nextUrl.search}`), request.url),
+    );
   }
 
   return renderWithCsp(request);

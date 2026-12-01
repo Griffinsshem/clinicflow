@@ -278,6 +278,7 @@ npm run dev                  # http://localhost:3000
 ```bash
 cd backend && pytest -q                       # 274 tests
 pytest tests/test_clinic_isolation.py -v      # the isolation suite
+cd ../frontend && npm test                    # sign-in redirect checks (Node 22.18+)
 ```
 
 ---
@@ -376,6 +377,8 @@ Discriminated on `success`, so a narrowed check in TypeScript gives either `data
 | Rate limiting | Per visitor IP: 5 logins/minute, 3 registrations/hour, 3 demos/hour. Per account: 10 failed logins per 15 minutes. The visitor IP is forwarded by the frontend and trusted only with the shared proxy secret. |
 | Security headers | Nonce-based CSP on every page (no inline or eval scripts, same-origin connections only, no framing), HSTS, `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`. API responses are `no-store`. Checked by `frontend/scripts/check-security-headers.mjs`. |
 | CSRF | Every state-changing `/api/*` request must carry an `Origin` matching the site, on top of the `sameSite=lax` cookie. Blocks login CSRF, forced demo sessions and forced sign-out. |
+| Redirects after sign-in | `?next=` is followed only if it parses, the way a browser would, to a page on this site (`lib/safe-redirect.ts`). `/\evil.com`, `//evil.com`, tab tricks and full URLs fall back to the dashboard. Tested in `frontend/tests/`. |
+| Ended sessions | When the API stops accepting a session (expired, user or clinic gone), the cookie is removed before sign-in is shown, so there is no redirect loop, and the visitor returns to the same page after signing in. The clean-up route checks with the API first, so a link to it can't sign anyone out. A server outage shows a retry screen and keeps the visitor signed in. |
 | Errors | Full traceback to logs, generic message to the client. No stack traces, SQL, or paths in responses. |
 | Logging | User and clinic IDs only. Never passwords, tokens, or patient identifiers. |
 
@@ -411,7 +414,7 @@ Named rather than hidden. Each is a considered tradeoff for a portfolio deployme
 
 **Vercel preview deployments and the CSP.** Vercel's feedback toolbar on preview deployments loads scripts from Vercel's own domain, which the CSP blocks, so the toolbar won't appear on previews. Production is unaffected. Allow `https://vercel.live` in `script-src`, `connect-src` and `frame-src` if the toolbar is wanted.
 
-**Frontend tests are absent.** Backend coverage is thorough; the frontend is verified manually. Component and flow tests would be the next addition.
+**Frontend tests are minimal.** Backend coverage is thorough. The frontend has unit tests only for the sign-in redirect check (`npm test`, Node's built-in runner); the rest is verified manually and with scripted browser runs that aren't in the repo. Component and flow tests would be the next addition.
 
 ---
 
