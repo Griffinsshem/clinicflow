@@ -33,6 +33,9 @@ import secrets
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 
+from flask import current_app
+from sqlalchemy import delete, select
+
 from app.extensions import db
 from app.models.appointment import Appointment
 from app.models.clinic import Clinic
@@ -178,7 +181,7 @@ def create_demo_clinic(
     now = (now or datetime.now(timezone.utc)).astimezone(tz)
     today = now.date()
 
-    clinic = Clinic(name="Meridian Family Clinic")
+    clinic = Clinic(name="Meridian Family Clinic", is_demo=True)
     db.session.add(clinic)
     db.session.flush()  # assigns clinic.id without committing
 
@@ -215,6 +218,59 @@ def create_demo_clinic(
 
     db.session.commit()
     return clinic, user, password
+
+
+# --- Clean-up ---------------------------------------------------------------
+#
+# A demo clinic can be opened only with the sign-in token handed out when
+# it was created: its password is random and never shown, and tokens
+# aren't refreshed. Once that token has expired, nobody can ever open the
+# clinic again, so it is deleted, with everything in it (every table
+# cascades from clinics). An hour's margin on top of the token lifetime
+# covers clock differences between servers.
+
+DEMO_CLEANUP_MARGIN = timedelta(hours=1)
+# How many expired clinics each new demo deletes on its way. Keeps the
+# demo request quick even with a backlog; `flask demo-cleanup` clears a
+# backlog in one go.
+CLEANUP_BATCH_ON_CREATE = 50
+
+
+def demo_retention() -> timedelta:
+    """How long a demo clinic is kept: its sign-in lifetime plus a margin."""
+    return current_app.config["JWT_ACCESS_TOKEN_EXPIRES"] + DEMO_CLEANUP_MARGIN
+
+
+def expired_demo_clinic_ids(now: datetime | None = None, limit: int | None = None) -> list[int]:
+    cutoff = (now or datetime.now(timezone.utc)) - demo_retention()
+    stmt = (
+        select(Clinic.id)
+        .where(Clinic.is_demo.is_(True), Clinic.created_at < cutoff)
+        .order_by(Clinic.created_at)
+    )
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    return list(db.session.scalars(stmt))
+
+
+def delete_expired_demo_clinics(
+    now: datetime | None = None, limit: int | None = None
+) -> int:
+    """
+    Delete demo clinics nobody can open any more, oldest first, and
+    commit. Returns how many were deleted. Only clinics marked is_demo
+    are ever considered.
+    """
+    ids = expired_demo_clinic_ids(now, limit)
+    if not ids:
+        return 0
+    # The is_demo condition is repeated in the DELETE itself, so this can
+    # never remove a real clinic, whatever the id list holds.
+    result = db.session.execute(
+        delete(Clinic).where(Clinic.id.in_(ids), Clinic.is_demo.is_(True))
+    )
+    db.session.commit()
+    return result.rowcount
 
 
 # --- Patients ---------------------------------------------------------------

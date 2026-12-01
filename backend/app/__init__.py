@@ -42,6 +42,11 @@ def create_app(config_name: str | None = None) -> Flask:
     )
 
     _register_blueprints(app)
+
+    from app.cli import register_commands
+
+    register_commands(app)
+
     _register_error_handlers(app)
     register_security_headers(app)
 

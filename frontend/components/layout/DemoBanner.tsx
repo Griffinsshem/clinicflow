@@ -15,7 +15,7 @@ export function DemoBanner() {
         <span className="font-medium">You&rsquo;re in a demo clinic.</span>{" "}
         The patients are made up and only you can see them. Don&rsquo;t enter
         real patient details: there is no way back in once you sign out or
-        your sign-in expires.
+        your sign-in expires, and the clinic is deleted soon after.
       </p>
     </div>
   );
