@@ -3,6 +3,67 @@
 Notable changes to ClinicFlow, newest first. Each entry says what changed,
 why, and anything that has to be done when deploying it.
 
+## 2026-12-01 — Sign-in redirects
+
+### Security
+- **Open redirect after sign-in.** The sign-in form followed `?next=`
+  whenever it started with `/` but not `//`. Browsers read `/\evil.com`
+  as `//evil.com`, so a crafted sign-in link could send someone to
+  another site straight after they signed in, which is a common phishing
+  step. `next` is now parsed the way a browser parses it and followed
+  only if it stays on this site (`frontend/lib/safe-redirect.ts`). The
+  sign-in and register pages and API routes are never destinations.
+  28 unit tests (`frontend/tests/safe-redirect.test.mjs`, `npm test`)
+  cover backslashes, tabs, newlines, protocol-relative and absolute URLs.
+
+### Fixed
+- **Redirect loop when a session stopped working.** If the session
+  cookie was still there but the API refused it (an expired or changed
+  key, a deleted user or clinic), the app layout sent the visitor to
+  `/login`, and `proxy.ts` sent anyone with a cookie back to the
+  dashboard. The browser bounced between the two until it gave up with
+  "too many redirects", and the only way out was clearing cookies.
+  - On a 401 the layout now goes through `/api/auth/session-ended`. That
+    route removes the cookie, then shows sign-in with "Your session has
+    ended", and returns the visitor to the same page afterwards.
+  - The route asks the API before removing anything, so a link to it
+    from another site can't sign anyone out.
+  - The same happens when a page's data request gets a 401 mid-session.
+  - The "session ended" note travels in a short-lived cookie sent only
+    to `/login`, not in the URL. Next.js prefetches pages, and a prefetch
+    can be what discovers the dead session; the note must still reach the
+    page the visitor actually sees.
+- **A server outage signed people out.** Any failed session check (the
+  API asleep, down or erroring) redirected to sign-in. Now only a 401
+  does; anything else shows "ClinicFlow is taking a moment" with a "Try
+  again" button, and the visitor stays signed in.
+
+### Improved
+- After signing in you return to the page you asked for, including its
+  filters (`/appointments?status=no_show`). Before, the query was dropped.
+- Visiting `/login?next=/patients` while already signed in goes on to
+  `/patients` instead of always to the dashboard.
+
+### Verification
+- Frontend: `npm test` 28 passing; `tsc` and `eslint .` clean; production
+  build passes.
+- Browser run on a production build, 20 checks:
+  - deep link with filters, then back to it after sign-in;
+  - four `next` attacks, all ending on the dashboard;
+  - signed-in `/login?next=` handling;
+  - a forged clean-up link leaving a valid session alone;
+  - a dead cookie: one redirect, cookie removed, message shown, back to
+    the same page after sign-in, note cleared;
+  - a user deleted mid-session;
+  - the API stopped (retry screen, still signed in) and restarted (Try
+    again works);
+  - zero page errors.
+- Regression: the earlier browser runs (main flows, follow-up logic)
+  pass, and all 274 backend tests pass.
+
+### Deploying
+Frontend only. No backend change, migrations or environment variables.
+
 ## 2026-11-30 — Realistic demo data
 
 ### Changed
