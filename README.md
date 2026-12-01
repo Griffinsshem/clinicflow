@@ -65,7 +65,7 @@ backend/
     schemas/     Pydantic request validation
     utils/       Scoping, decorators, response envelope
   migrations/    Alembic revisions
-  tests/         274 tests
+  tests/         284 tests
 
 frontend/
   app/
@@ -215,6 +215,8 @@ The dashboard issues nine SQL statements regardless of clinic size. Every metric
 
 The headline numbers are fixed (24 patients, 4 today, 32 upcoming, 5 needing attention), so the landing page preview shows what a visitor then sees. [`tests/test_demo_data.py`](backend/tests/test_demo_data.py) checks every rule above for each day of a week, at three times of day, in three time zones, plus the dashboard numbers.
 
+**Demo clinics are deleted once nobody can open them.** A demo clinic can only be opened with the sign-in token handed out when it was created: its password is random and never shown, and tokens aren't refreshed. So once the token has expired, plus an hour's margin (two hours in all by default), the clinic is deleted with everything in it. Clinics carry an explicit `is_demo` flag, and the delete itself repeats that condition, so a real clinic can never be removed by it. Each new demo deletes up to 50 expired ones on its way, as housekeeping that never blocks the visitor's own demo. `flask demo-cleanup` (with `--dry-run`) clears a backlog in one go.
+
 **Demo accounts say so.** Demo users have an address at `clinicflow.example` (a reserved domain), exposed as `user.is_demo`. While signed in to one, every page shows a banner (don't enter real patient details; the clinic can't be reopened), and "Sign out" becomes "Leave demo" with a confirmation. Registration refuses that domain so a real account can never look like a demo.
 
 ---
@@ -276,7 +278,7 @@ npm run dev                  # http://localhost:3000
 ### Tests
 
 ```bash
-cd backend && pytest -q                       # 274 tests
+cd backend && pytest -q                       # 284 tests
 pytest tests/test_clinic_isolation.py -v      # the isolation suite
 cd ../frontend && npm test                    # sign-in redirect checks (Node 22.18+)
 ```
@@ -404,7 +406,7 @@ Named rather than hidden. Each is a considered tradeoff for a portfolio deployme
 
 **Hard deletes.** Deleting a patient removes their appointments and follow-ups via `ON DELETE CASCADE`. A clinical system would soft-delete for auditability — a `deleted_at` column and a filter in the scoping helper.
 
-**Demo clinics are never cleaned up.** Each visitor's demo clinic persists. At portfolio traffic this is negligible; at scale it needs a scheduled cleanup of clinics older than a day. The [privacy page](frontend/app/privacy/page.tsx) states this plainly.
+**Demo clean-up rides on demo traffic.** Expired demo clinics are deleted when someone starts a new demo (up to 50 at a time), not on a schedule, because Render's free tier has no cron jobs. If nobody opens a demo, old ones wait; `flask demo-cleanup` clears any backlog by hand. A paid deployment would run that command as a Render cron job.
 
 **No role enforcement beyond the model.** `admin` and `staff` exist and an `admin_required` decorator is implemented, but no endpoint currently restricts by role — there is no user management feature yet to restrict.
 

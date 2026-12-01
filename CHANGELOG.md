@@ -3,6 +3,55 @@
 Notable changes to ClinicFlow, newest first. Each entry says what changed,
 why, and anything that has to be done when deploying it.
 
+## 2026-12-01 — Demo clinic clean-up
+
+### Added
+- **Expired demo clinics are deleted.** Before, every "Explore the demo"
+  left a clinic behind forever: 24 patients, about 70 appointments and
+  13 follow-ups each since the realistic demo data. A demo clinic can only
+  be opened with the sign-in token created with it: the password is
+  random and never shown, and tokens aren't refreshed. So it is deleted,
+  with everything in it, once that token has expired plus an hour's margin
+  (2 hours by default; follows `JWT_ACCESS_TOKEN_EXPIRES_MINUTES`).
+  - **When:** each new demo deletes up to 50 expired demo clinics, oldest
+    first. This needs no cron job, which Render's free tier doesn't have.
+    It's housekeeping: a failure is logged and never affects the visitor's
+    demo.
+  - **By hand:** `flask demo-cleanup` deletes all expired demo clinics in
+    batches; `--dry-run` only counts them.
+  - **Safety:** clinics now carry `is_demo`. Only those are considered,
+    and the DELETE repeats the condition itself, so a real clinic can never
+    be removed by it. Everything else cascades from the clinic in the
+    database.
+- The privacy page and the demo banner say demo clinics are deleted.
+
+### Migration
+`e8b3c6d10a27` adds `clinics.is_demo` (default false) and a partial index
+on `created_at` for demo clinics. It marks existing demo clinics: those
+whose users have the demo email domain (real sign-ups refuse it), plus
+any clinic with no users at all that carries the demo's name (only
+possible after manual database work; nobody can sign in to one). Tested
+up, down and up on a local database with 43 clinics, 17 of them real: all
+17 stayed unmarked, and `flask db check` reports models and migrations in
+step.
+
+### Verification
+- Backend: 284 tests pass. 10 new in `tests/test_demo_cleanup.py`:
+  - an expired demo is deleted with its users, patients, appointments
+    and follow-ups;
+  - a demo one minute inside its retention is kept;
+  - a 400-day-old real clinic is never touched;
+  - a new demo tidies up expired ones and stays usable itself;
+  - batches are oldest first;
+  - a failing clean-up doesn't break the demo;
+  - the command's dry run and batched run work.
+- Locally, the command deleted 22 expired demo clinics and left every real
+  clinic and recent demo alone.
+
+### Deploying
+Render runs the migration on start. After that, the first new demo
+starts clearing the backlog, 50 at a time. No new environment variables.
+
 ## 2026-12-01 — Sign-in redirects
 
 ### Security
